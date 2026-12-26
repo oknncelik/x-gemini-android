@@ -15,7 +15,5 @@ data class Post(
     val viewCount: Int,
     val isLiked: Boolean = false,
     val isReposted: Boolean = false,
-    val isBookmarked: Boolean = false,
-    val isFollowing: Boolean = false,
-    val topicTag: String = ""
+    val isBookmarked: Boolean = false
 )

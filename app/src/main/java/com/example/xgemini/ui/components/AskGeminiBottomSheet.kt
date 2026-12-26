@@ -350,8 +350,8 @@ internal fun GeminiStatusChip(
     hasLiveApiKey: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val dotColor = if (hasLiveApiKey) XRepostGreen else Color(0xFFFFB020)
-    val label = if (hasLiveApiKey) "Canlı (gemini-helium)" else "Demo Modu"
+    val dotColor = if (hasLiveApiKey) XRepostGreen else Color(0xFFF4212E)
+    val label = if (hasLiveApiKey) "Canlı • gemini-helium" else "Anahtar gerekli"
 
     Surface(
         shape = RoundedCornerShape(999.dp),
@@ -444,14 +444,6 @@ internal fun GeminiMessageBubble(
                                     fontWeight = FontWeight.Bold
                                 )
                             )
-                            if (message.isDemoMode) {
-                                Text(
-                                    text = "• Demo",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = Color(0xFFFFB020)
-                                    )
-                                )
-                            }
                             Spacer(modifier = Modifier.weight(1f))
                             Text(
                                 text = message.timestamp,

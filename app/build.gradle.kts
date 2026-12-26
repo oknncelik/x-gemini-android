@@ -29,6 +29,14 @@ val escapedXClientId: String = rawXClientId
     .replace("\\", "\\\\")
     .replace("\"", "\\\"")
 
+val rawXClientSecret: String = localProps.getProperty("X_CLIENT_SECRET")
+    ?: System.getenv("X_CLIENT_SECRET")
+    ?: ""
+
+val escapedXClientSecret: String = rawXClientSecret
+    .replace("\\", "\\\\")
+    .replace("\"", "\\\"")
+
 android {
     namespace = "com.example.xgemini"
     compileSdk = 35
@@ -37,12 +45,13 @@ android {
         applicationId = "com.example.xgemini"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GEMINI_API_KEY", "\"$escapedGeminiApiKey\"")
         buildConfigField("String", "X_CLIENT_ID", "\"$escapedXClientId\"")
+        buildConfigField("String", "X_CLIENT_SECRET", "\"$escapedXClientSecret\"")
     }
 
     buildTypes {

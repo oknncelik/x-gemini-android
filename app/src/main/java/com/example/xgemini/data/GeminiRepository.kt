@@ -5,8 +5,7 @@ import com.example.xgemini.model.Post
 sealed class GeminiResult {
     data class Success(
         val text: String,
-        val interactionId: String?,
-        val isDemoMode: Boolean
+        val interactionId: String?
     ) : GeminiResult()
 
     data class Error(

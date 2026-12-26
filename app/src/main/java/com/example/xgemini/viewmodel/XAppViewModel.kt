@@ -8,20 +8,22 @@ import com.example.xgemini.data.AuthSessionProvider
 import com.example.xgemini.data.GeminiRepository
 import com.example.xgemini.data.GeminiResult
 import com.example.xgemini.data.GeminiVerificationResult
-import com.example.xgemini.data.SamplePosts
+import com.example.xgemini.data.XActionResult
+import com.example.xgemini.data.XApiError
 import com.example.xgemini.data.XAuthRepository
+import com.example.xgemini.data.XCreatePostResult
 import com.example.xgemini.data.XOAuthPkce
 import com.example.xgemini.data.XProfileResult
-import com.example.xgemini.data.XTimelineResult
+import com.example.xgemini.data.XTimelinePageResult
+import com.example.xgemini.data.XTokenRefreshResult
 import com.example.xgemini.model.AppTab
 import com.example.xgemini.model.GeminiAuthMode
 import com.example.xgemini.model.GeminiMessage
+import com.example.xgemini.model.HomeFeedTab
 import com.example.xgemini.model.MessageRole
 import com.example.xgemini.model.PendingXOAuthRequest
 import com.example.xgemini.model.Post
 import com.example.xgemini.model.XAccountSession
-import com.example.xgemini.model.XAuthMode
-import com.example.xgemini.model.computeAvatarInitials
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,8 +35,14 @@ import java.util.UUID
 
 data class XAppUiState(
     val selectedTab: AppTab = AppTab.HOME,
-    val selectedFeedTab: Int = 0,
-    val posts: List<Post> = SamplePosts.initialPosts,
+    val selectedFeedTab: HomeFeedTab = HomeFeedTab.HOME_TIMELINE,
+    val posts: List<Post> = emptyList(),
+    val nextPaginationToken: String? = null,
+    val isFeedLoading: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val feedError: String? = null,
+    val actionFeedback: String? = null,
+    val isCreatingPost: Boolean = false,
     val isComposeDialogOpen: Boolean = false,
     val activePostForGemini: Post? = null,
     val postSheetMessages: List<GeminiMessage> = emptyList(),
@@ -48,27 +56,20 @@ data class XAppUiState(
     val xSession: XAccountSession? = null,
     val geminiAuthMode: GeminiAuthMode = GeminiAuthMode.NONE,
     val xClientId: String = "",
+    val xClientSecret: String = "",
     val loginStep: Int = 0,
     val isXAuthLoading: Boolean = false,
     val xAuthError: String? = null,
-    val xTimelineNotice: String? = null,
     val isGeminiVerifying: Boolean = false,
     val geminiVerifyError: String? = null,
     val isAccountDialogOpen: Boolean = false,
     val pendingBrowserUrl: String? = null
 ) {
-    val displayedPosts: List<Post>
-        get() = if (selectedFeedTab == 1) {
-            posts.filter { it.isFollowing }
-        } else {
-            posts
-        }
-
     val isXLoggedIn: Boolean
         get() = xSession != null
 
     val isGeminiConnected: Boolean
-        get() = geminiAuthMode != GeminiAuthMode.NONE
+        get() = geminiAuthMode == GeminiAuthMode.LIVE && hasLiveApiKey
 
     val isStartupLoginRequired: Boolean
         get() = !isXLoggedIn || !isGeminiConnected
@@ -87,16 +88,22 @@ class XAppViewModel(
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     private var postSheetSessionId: Long = 0L
     private var geminiChatSessionId: Long = 0L
+    private var feedRequestSeq: Long = 0L
+
+    init {
+        if (!_uiState.value.isStartupLoginRequired) {
+            loadFeed(reset = true)
+        }
+    }
 
     private fun buildInitialState(): XAppUiState {
         val savedSession = authSessionProvider.getXSession()
         val savedGeminiMode = authSessionProvider.getGeminiAuthMode()
-        val effectiveGeminiMode = if (
-            savedGeminiMode == GeminiAuthMode.LIVE && !apiKeyProvider.hasApiKey()
-        ) {
-            GeminiAuthMode.NONE
+        val hasKey = apiKeyProvider.hasApiKey()
+        val effectiveGeminiMode = if (savedGeminiMode == GeminiAuthMode.LIVE && hasKey) {
+            GeminiAuthMode.LIVE
         } else {
-            savedGeminiMode
+            GeminiAuthMode.NONE
         }
         val initialStep = if (savedSession != null && effectiveGeminiMode == GeminiAuthMode.NONE) {
             1
@@ -105,10 +112,11 @@ class XAppViewModel(
         }
 
         return XAppUiState(
-            hasLiveApiKey = effectiveGeminiMode == GeminiAuthMode.LIVE && apiKeyProvider.hasApiKey(),
+            hasLiveApiKey = effectiveGeminiMode == GeminiAuthMode.LIVE,
             xSession = savedSession,
             geminiAuthMode = effectiveGeminiMode,
             xClientId = authSessionProvider.getSavedXClientId(),
+            xClientSecret = authSessionProvider.getSavedXClientSecret(),
             loginStep = initialStep
         )
     }
@@ -117,8 +125,133 @@ class XAppViewModel(
         _uiState.update { it.copy(selectedTab = tab) }
     }
 
-    fun selectFeedTab(index: Int) {
-        _uiState.update { it.copy(selectedFeedTab = index.coerceIn(0, 1)) }
+    fun selectFeedTab(tab: HomeFeedTab) {
+        if (_uiState.value.selectedFeedTab == tab) return
+        _uiState.update {
+            it.copy(
+                selectedFeedTab = tab,
+                posts = emptyList(),
+                nextPaginationToken = null,
+                feedError = null,
+                actionFeedback = null
+            )
+        }
+        loadFeed(reset = true)
+    }
+
+    fun refreshFeed() {
+        loadFeed(reset = true)
+    }
+
+    fun loadMoreFeed() {
+        val state = _uiState.value
+        if (state.nextPaginationToken.isNullOrBlank() || state.isFeedLoading || state.isLoadingMore) {
+            return
+        }
+        loadFeed(reset = false)
+    }
+
+    private fun loadFeed(reset: Boolean) {
+        val currentState = _uiState.value
+        if (currentState.xSession == null) return
+        val tab = currentState.selectedFeedTab
+        val tokenToUse = if (reset) null else currentState.nextPaginationToken
+        val seq = ++feedRequestSeq
+
+        _uiState.update {
+            it.copy(
+                isFeedLoading = reset,
+                isLoadingMore = !reset,
+                feedError = if (reset) null else it.feedError
+            )
+        }
+
+        viewModelScope.launch {
+            val result = executeWithTokenRefresh(
+                call = { session ->
+                    xAuthRepository.fetchTimeline(
+                        tab = tab,
+                        userId = session.userId,
+                        accessToken = session.accessToken,
+                        paginationToken = tokenToUse
+                    )
+                },
+                extractError = { (it as? XTimelinePageResult.Error)?.error }
+            )
+
+            if (seq != feedRequestSeq || result == null) {
+                return@launch
+            }
+
+            when (result) {
+                is XTimelinePageResult.Success -> {
+                    _uiState.update { state ->
+                        val merged = if (reset) {
+                            result.posts
+                        } else {
+                            (state.posts + result.posts).distinctBy { it.id }
+                        }
+                        state.copy(
+                            posts = merged,
+                            nextPaginationToken = result.nextToken,
+                            isFeedLoading = false,
+                            isLoadingMore = false,
+                            feedError = null
+                        )
+                    }
+                }
+
+                is XTimelinePageResult.Error -> {
+                    _uiState.update { state ->
+                        val showFullError = reset && state.posts.isEmpty()
+                        state.copy(
+                            isFeedLoading = false,
+                            isLoadingMore = false,
+                            feedError = if (showFullError) result.error.message else state.feedError,
+                            actionFeedback = if (!showFullError) result.error.message else state.actionFeedback
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun <T> executeWithTokenRefresh(
+        call: suspend (XAccountSession) -> T,
+        extractError: (T) -> XApiError?
+    ): T? {
+        val initialSession = _uiState.value.xSession ?: return null
+        val firstResult = call(initialSession)
+        val error = extractError(firstResult) ?: return firstResult
+        if (!error.isUnauthorized || initialSession.refreshToken.isNullOrBlank()) {
+            return firstResult
+        }
+
+        val clientId = authSessionProvider.getSavedXClientId().ifBlank { _uiState.value.xClientId }
+        val clientSecret = authSessionProvider.getSavedXClientSecret().ifBlank { _uiState.value.xClientSecret }
+        if (clientId.isBlank()) {
+            return firstResult
+        }
+
+        return when (
+            val refreshed = xAuthRepository.refreshAccessToken(
+                clientId = clientId,
+                clientSecret = clientSecret,
+                refreshToken = initialSession.refreshToken
+            )
+        ) {
+            is XTokenRefreshResult.Success -> {
+                val updated = initialSession.copy(
+                    accessToken = refreshed.accessToken,
+                    refreshToken = refreshed.refreshToken ?: initialSession.refreshToken
+                )
+                authSessionProvider.saveXSession(updated)
+                _uiState.update { it.copy(xSession = updated) }
+                call(updated)
+            }
+
+            is XTokenRefreshResult.Error -> firstResult
+        }
     }
 
     fun selectLoginStep(step: Int) {
@@ -129,16 +262,22 @@ class XAppViewModel(
         _uiState.update { it.copy(xClientId = clientId, xAuthError = null) }
     }
 
-    fun startXOAuthLogin(clientId: String) {
-        val trimmed = clientId.trim()
-        if (trimmed.isEmpty()) {
+    fun updateXClientSecret(clientSecret: String) {
+        _uiState.update { it.copy(xClientSecret = clientSecret, xAuthError = null) }
+    }
+
+    fun startXOAuthLogin(clientId: String, clientSecret: String) {
+        val trimmedId = clientId.trim()
+        val trimmedSecret = clientSecret.trim()
+        if (trimmedId.isEmpty()) {
             _uiState.update {
                 it.copy(xAuthError = "Lütfen geçerli bir X OAuth 2.0 Client ID girin.")
             }
             return
         }
 
-        authSessionProvider.saveXClientId(trimmed)
+        authSessionProvider.saveXClientId(trimmedId)
+        authSessionProvider.saveXClientSecret(trimmedSecret)
         val state = XOAuthPkce.generateState()
         val verifier = XOAuthPkce.generateCodeVerifier()
         val challenge = XOAuthPkce.generateCodeChallenge(verifier)
@@ -146,18 +285,20 @@ class XAppViewModel(
             PendingXOAuthRequest(
                 state = state,
                 codeVerifier = verifier,
-                clientId = trimmed
+                clientId = trimmedId,
+                clientSecret = trimmedSecret
             )
         )
 
         val authUrl = XOAuthPkce.buildAuthorizationUrl(
-            clientId = trimmed,
+            clientId = trimmedId,
             state = state,
             codeChallenge = challenge
         )
         _uiState.update {
             it.copy(
-                xClientId = trimmed,
+                xClientId = trimmedId,
+                xClientSecret = trimmedSecret,
                 xAuthError = null,
                 pendingBrowserUrl = authUrl
             )
@@ -228,6 +369,7 @@ class XAppViewModel(
             when (
                 val result = xAuthRepository.exchangeCodeAndFetchProfile(
                     clientId = pending.clientId,
+                    clientSecret = pending.clientSecret,
                     code = code,
                     codeVerifier = pending.codeVerifier
                 )
@@ -242,7 +384,7 @@ class XAppViewModel(
                             loginStep = if (state.isGeminiConnected) state.loginStep else 1
                         )
                     }
-                    refreshXTimeline()
+                    loadFeed(reset = true)
                 }
 
                 is XProfileResult.Error -> {
@@ -258,50 +400,11 @@ class XAppViewModel(
         }
     }
 
-    fun loginWithLocalXAccount(displayName: String, handle: String, password: String) {
-        val cleanName = displayName.trim()
-        val rawHandle = handle.trim().removePrefix("@")
-
-        when {
-            cleanName.isEmpty() -> {
-                _uiState.update { it.copy(xAuthError = "Lütfen görünen adınızı girin.") }
-                return
-            }
-            rawHandle.isEmpty() || rawHandle.contains(" ") -> {
-                _uiState.update { it.copy(xAuthError = "Lütfen boşluksuz geçerli bir kullanıcı adı girin.") }
-                return
-            }
-            password.length < 4 -> {
-                _uiState.update { it.copy(xAuthError = "Şifre en az 4 karakter olmalıdır.") }
-                return
-            }
-        }
-
-        val normalizedHandle = "@$rawHandle"
-        val session = XAccountSession(
-            mode = XAuthMode.LOCAL,
-            displayName = cleanName,
-            handle = normalizedHandle,
-            avatarInitials = computeAvatarInitials(cleanName, normalizedHandle),
-            isVerified = false
-        )
-        authSessionProvider.saveXSession(session)
-
-        _uiState.update { state ->
-            state.copy(
-                xSession = session,
-                xAuthError = null,
-                xTimelineNotice = null,
-                loginStep = if (state.isGeminiConnected) state.loginStep else 1
-            )
-        }
-    }
-
     fun verifyAndConnectGemini(apiKey: String) {
         val trimmed = apiKey.trim()
         if (trimmed.isEmpty()) {
             _uiState.update {
-                it.copy(geminiVerifyError = "Lütfen bir Gemini API anahtarı girin veya Demo Modu ile devam edin.")
+                it.copy(geminiVerifyError = "Lütfen geçerli bir Gemini API anahtarı girin.")
             }
             return
         }
@@ -313,6 +416,7 @@ class XAppViewModel(
                 is GeminiVerificationResult.Success -> {
                     apiKeyProvider.saveApiKey(trimmed)
                     authSessionProvider.saveGeminiAuthMode(GeminiAuthMode.LIVE)
+                    val shouldLoadFeed = _uiState.value.xSession != null && _uiState.value.posts.isEmpty()
                     _uiState.update {
                         it.copy(
                             geminiAuthMode = GeminiAuthMode.LIVE,
@@ -320,6 +424,9 @@ class XAppViewModel(
                             isGeminiVerifying = false,
                             geminiVerifyError = null
                         )
+                    }
+                    if (shouldLoadFeed && !_uiState.value.isFeedLoading) {
+                        loadFeed(reset = true)
                     }
                 }
 
@@ -335,43 +442,6 @@ class XAppViewModel(
         }
     }
 
-    fun continueGeminiInDemoMode() {
-        authSessionProvider.saveGeminiAuthMode(GeminiAuthMode.DEMO)
-        _uiState.update {
-            it.copy(
-                geminiAuthMode = GeminiAuthMode.DEMO,
-                hasLiveApiKey = apiKeyProvider.hasApiKey(),
-                geminiVerifyError = null,
-                isGeminiVerifying = false
-            )
-        }
-    }
-
-    fun refreshXTimeline() {
-        val session = _uiState.value.xSession ?: return
-        val userId = session.userId
-        val accessToken = session.accessToken
-        if (session.mode != XAuthMode.OAUTH || userId.isNullOrBlank() || accessToken.isNullOrBlank()) {
-            return
-        }
-
-        viewModelScope.launch {
-            when (val result = xAuthRepository.fetchHomeTimeline(userId, accessToken)) {
-                is XTimelineResult.Success -> {
-                    _uiState.update {
-                        it.copy(posts = result.posts, xTimelineNotice = null)
-                    }
-                }
-
-                is XTimelineResult.Unavailable -> {
-                    _uiState.update {
-                        it.copy(xTimelineNotice = result.reason)
-                    }
-                }
-            }
-        }
-    }
-
     fun openAccountDialog() {
         _uiState.update { it.copy(isAccountDialogOpen = true) }
     }
@@ -380,14 +450,23 @@ class XAppViewModel(
         _uiState.update { it.copy(isAccountDialogOpen = false) }
     }
 
+    fun dismissActionFeedback() {
+        _uiState.update { it.copy(actionFeedback = null) }
+    }
+
     fun logoutX() {
+        feedRequestSeq++
         authSessionProvider.clearXSession()
         authSessionProvider.clearPendingXOAuth()
         _uiState.update {
             it.copy(
                 xSession = null,
-                posts = SamplePosts.initialPosts,
-                xTimelineNotice = null,
+                posts = emptyList(),
+                nextPaginationToken = null,
+                isFeedLoading = false,
+                isLoadingMore = false,
+                feedError = null,
+                actionFeedback = null,
                 xAuthError = null,
                 isAccountDialogOpen = false,
                 loginStep = 0
@@ -404,12 +483,14 @@ class XAppViewModel(
                 hasLiveApiKey = false,
                 geminiVerifyError = null,
                 isAccountDialogOpen = false,
+                isApiKeyDialogOpen = false,
                 loginStep = 1
             )
         }
     }
 
     fun logoutAll() {
+        feedRequestSeq++
         postSheetSessionId++
         geminiChatSessionId++
         authSessionProvider.clearXSession()
@@ -421,8 +502,12 @@ class XAppViewModel(
                 xSession = null,
                 geminiAuthMode = GeminiAuthMode.NONE,
                 hasLiveApiKey = false,
-                posts = SamplePosts.initialPosts,
-                xTimelineNotice = null,
+                posts = emptyList(),
+                nextPaginationToken = null,
+                isFeedLoading = false,
+                isLoadingMore = false,
+                feedError = null,
+                actionFeedback = null,
                 xAuthError = null,
                 geminiVerifyError = null,
                 activePostForGemini = null,
@@ -435,35 +520,30 @@ class XAppViewModel(
                 isAccountDialogOpen = false,
                 isApiKeyDialogOpen = false,
                 isComposeDialogOpen = false,
+                isCreatingPost = false,
                 loginStep = 0
             )
         }
     }
 
     fun toggleLike(postId: String) {
-        _uiState.update { state ->
-            state.copy(
-                posts = state.posts.map { post ->
-                    if (post.id == postId) {
-                        val nextLiked = !post.isLiked
-                        post.copy(
-                            isLiked = nextLiked,
-                            likeCount = (post.likeCount + if (nextLiked) 1 else -1).coerceAtLeast(0)
-                        )
-                    } else {
-                        post
-                    }
-                }
+        _uiState.update {
+            it.copy(
+                actionFeedback = "Beğeni işlemi X self-serve API'de desteklenmiyor; gösterilen sayı canlı X verisidir."
             )
         }
     }
 
     fun toggleRepost(postId: String) {
+        val currentState = _uiState.value
+        val previousPosts = currentState.posts
+        val target = previousPosts.firstOrNull { it.id == postId } ?: return
+        val nextReposted = !target.isReposted
+
         _uiState.update { state ->
             state.copy(
                 posts = state.posts.map { post ->
                     if (post.id == postId) {
-                        val nextReposted = !post.isReposted
                         post.copy(
                             isReposted = nextReposted,
                             repostCount = (post.repostCount + if (nextReposted) 1 else -1).coerceAtLeast(0)
@@ -474,19 +554,67 @@ class XAppViewModel(
                 }
             )
         }
+
+        viewModelScope.launch {
+            val result = executeWithTokenRefresh(
+                call = { session ->
+                    xAuthRepository.setRepost(
+                        userId = session.userId,
+                        tweetId = postId,
+                        repost = nextReposted,
+                        accessToken = session.accessToken
+                    )
+                },
+                extractError = { (it as? XActionResult.Error)?.error }
+            )
+
+            if (result is XActionResult.Error) {
+                _uiState.update {
+                    it.copy(posts = previousPosts, actionFeedback = result.error.message)
+                }
+            }
+        }
     }
 
     fun toggleBookmark(postId: String) {
+        val currentState = _uiState.value
+        val previousPosts = currentState.posts
+        val target = previousPosts.firstOrNull { it.id == postId } ?: return
+        val nextBookmarked = !target.isBookmarked
+
         _uiState.update { state ->
-            state.copy(
-                posts = state.posts.map { post ->
+            val updatedList = if (!nextBookmarked && state.selectedFeedTab == HomeFeedTab.BOOKMARKS) {
+                state.posts.filterNot { it.id == postId }
+            } else {
+                state.posts.map { post ->
                     if (post.id == postId) {
-                        post.copy(isBookmarked = !post.isBookmarked)
+                        post.copy(isBookmarked = nextBookmarked)
                     } else {
                         post
                     }
                 }
+            }
+            state.copy(posts = updatedList)
+        }
+
+        viewModelScope.launch {
+            val result = executeWithTokenRefresh(
+                call = { session ->
+                    xAuthRepository.setBookmark(
+                        userId = session.userId,
+                        tweetId = postId,
+                        bookmark = nextBookmarked,
+                        accessToken = session.accessToken
+                    )
+                },
+                extractError = { (it as? XActionResult.Error)?.error }
             )
+
+            if (result is XActionResult.Error) {
+                _uiState.update {
+                    it.copy(posts = previousPosts, actionFeedback = result.error.message)
+                }
+            }
         }
     }
 
@@ -495,37 +623,63 @@ class XAppViewModel(
     }
 
     fun dismissComposeDialog() {
+        if (_uiState.value.isCreatingPost) return
         _uiState.update { it.copy(isComposeDialogOpen = false) }
     }
 
     fun createPost(rawText: String) {
-        val text = rawText.trim()
-        if (text.isEmpty()) return
+        val text = rawText.trim().take(MAX_POST_LENGTH)
+        if (text.isEmpty() || _uiState.value.isCreatingPost) return
 
-        val session = _uiState.value.xSession
-        val newPost = Post(
-            id = "user_${UUID.randomUUID()}",
-            authorName = session?.displayName ?: "Sen",
-            authorHandle = session?.handle ?: "@seninhesabin",
-            avatarInitials = session?.avatarInitials ?: "SN",
-            avatarColorHex = 0xFF1D9BF0,
-            isVerified = session?.isVerified ?: false,
-            timeAgo = "Şimdi",
-            content = text.take(MAX_POST_LENGTH),
-            replyCount = 0,
-            repostCount = 0,
-            likeCount = 0,
-            viewCount = 1,
-            isFollowing = true,
-            topicTag = "Yeni Gönderi"
-        )
+        _uiState.update { it.copy(isCreatingPost = true, actionFeedback = null) }
 
-        _uiState.update { state ->
-            state.copy(
-                posts = listOf(newPost) + state.posts,
-                isComposeDialogOpen = false,
-                selectedTab = AppTab.HOME
+        viewModelScope.launch {
+            val result = executeWithTokenRefresh(
+                call = { session -> xAuthRepository.createPost(text, session) },
+                extractError = { (it as? XCreatePostResult.Error)?.error }
             )
+
+            when (result) {
+                is XCreatePostResult.Success -> {
+                    _uiState.update { state ->
+                        val nextPosts = if (
+                            state.selectedFeedTab == HomeFeedTab.HOME_TIMELINE ||
+                            state.selectedFeedTab == HomeFeedTab.MY_POSTS
+                        ) {
+                            listOf(result.post) + state.posts
+                        } else {
+                            state.posts
+                        }
+                        state.copy(
+                            posts = nextPosts,
+                            isCreatingPost = false,
+                            isComposeDialogOpen = false,
+                            selectedTab = AppTab.HOME,
+                            actionFeedback = "Gönderi X'te paylaşıldı."
+                        )
+                    }
+                }
+
+                is XCreatePostResult.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            isCreatingPost = false,
+                            isComposeDialogOpen = false,
+                            actionFeedback = result.error.message
+                        )
+                    }
+                }
+
+                null -> {
+                    _uiState.update {
+                        it.copy(
+                            isCreatingPost = false,
+                            isComposeDialogOpen = false,
+                            actionFeedback = "Paylaşım için aktif X oturumu bulunamadı."
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -591,8 +745,7 @@ class XAppViewModel(
                         id = "pm_g_${UUID.randomUUID()}",
                         role = MessageRole.GEMINI,
                         text = result.text,
-                        timestamp = currentTime(),
-                        isDemoMode = result.isDemoMode
+                        timestamp = currentTime()
                     )
                     _uiState.update {
                         it.copy(
@@ -657,8 +810,7 @@ class XAppViewModel(
                         id = "gc_g_${UUID.randomUUID()}",
                         role = MessageRole.GEMINI,
                         text = result.text,
-                        timestamp = currentTime(),
-                        isDemoMode = result.isDemoMode
+                        timestamp = currentTime()
                     )
                     _uiState.update {
                         it.copy(
@@ -708,12 +860,15 @@ class XAppViewModel(
 
     fun saveApiKey(key: String) {
         val trimmed = key.trim()
+        if (trimmed.isEmpty()) {
+            disconnectGemini()
+            return
+        }
         apiKeyProvider.saveApiKey(trimmed)
-        val nextMode = if (trimmed.isNotEmpty()) GeminiAuthMode.LIVE else GeminiAuthMode.DEMO
-        authSessionProvider.saveGeminiAuthMode(nextMode)
+        authSessionProvider.saveGeminiAuthMode(GeminiAuthMode.LIVE)
         _uiState.update {
             it.copy(
-                geminiAuthMode = nextMode,
+                geminiAuthMode = GeminiAuthMode.LIVE,
                 hasLiveApiKey = repository.hasLiveApiKey(),
                 isApiKeyDialogOpen = false
             )

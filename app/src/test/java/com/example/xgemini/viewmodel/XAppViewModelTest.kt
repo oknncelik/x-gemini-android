@@ -5,17 +5,20 @@ import com.example.xgemini.data.AuthSessionProvider
 import com.example.xgemini.data.GeminiRepository
 import com.example.xgemini.data.GeminiResult
 import com.example.xgemini.data.GeminiVerificationResult
+import com.example.xgemini.data.XActionResult
+import com.example.xgemini.data.XApiError
 import com.example.xgemini.data.XAuthRepository
-import com.example.xgemini.data.XOAuthPkce
+import com.example.xgemini.data.XCreatePostResult
 import com.example.xgemini.data.XProfileResult
-import com.example.xgemini.data.XTimelineResult
+import com.example.xgemini.data.XTimelinePageResult
+import com.example.xgemini.data.XTokenRefreshResult
 import com.example.xgemini.model.AppTab
 import com.example.xgemini.model.GeminiAuthMode
+import com.example.xgemini.model.HomeFeedTab
 import com.example.xgemini.model.MessageRole
 import com.example.xgemini.model.PendingXOAuthRequest
 import com.example.xgemini.model.Post
 import com.example.xgemini.model.XAccountSession
-import com.example.xgemini.model.XAuthMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -42,6 +45,31 @@ class XAppViewModelTest {
     private lateinit var fakeRepository: FakeGeminiRepository
     private lateinit var viewModel: XAppViewModel
 
+    private val sampleRealSession = XAccountSession(
+        userId = "u_42",
+        displayName = "Okan Çelik",
+        handle = "@oknncelik",
+        avatarInitials = "OÇ",
+        isVerified = true,
+        accessToken = "tok_1",
+        refreshToken = "ref_1"
+    )
+
+    private fun samplePost(id: String, text: String = "Tweet $id") = Post(
+        id = id,
+        authorName = "Selin Kaya",
+        authorHandle = "@selinkaya_dev",
+        avatarInitials = "SK",
+        avatarColorHex = 0xFF1D9BF0L,
+        isVerified = true,
+        timeAgo = "2d",
+        content = text,
+        replyCount = 1,
+        repostCount = 4,
+        likeCount = 10,
+        viewCount = 100
+    )
+
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
@@ -49,13 +77,15 @@ class XAppViewModelTest {
         fakeAuthStore = FakeAuthSessionProvider()
         fakeXAuthRepository = FakeXAuthRepository()
         fakeRepository = FakeGeminiRepository(fakeApiKeyProvider)
-        viewModel = XAppViewModel(
-            repository = fakeRepository,
-            apiKeyProvider = fakeApiKeyProvider,
-            authSessionProvider = fakeAuthStore,
-            xAuthRepository = fakeXAuthRepository
-        )
+        viewModel = createViewModel()
     }
+
+    private fun createViewModel() = XAppViewModel(
+        repository = fakeRepository,
+        apiKeyProvider = fakeApiKeyProvider,
+        authSessionProvider = fakeAuthStore,
+        xAuthRepository = fakeXAuthRepository
+    )
 
     @After
     fun tearDown() {
@@ -63,249 +93,225 @@ class XAppViewModelTest {
     }
 
     @Test
-    fun freshStart_requiresStartupLogin() {
+    fun freshStart_requiresRealOAuthAndGeminiAndStartsWithEmptyFeed() {
         val state = viewModel.uiState.value
         assertFalse(state.isXLoggedIn)
         assertFalse(state.isGeminiConnected)
         assertTrue(state.isStartupLoginRequired)
+        assertTrue(state.posts.isEmpty())
         assertEquals(0, state.loginStep)
     }
 
     @Test
-    fun localXLoginAndDemoGemini_completesStartupGate() {
-        viewModel.loginWithLocalXAccount("Okan Çelik", "oknncelik", "1234")
-        assertTrue(viewModel.uiState.value.isXLoggedIn)
-        assertEquals("@oknncelik", viewModel.uiState.value.xSession?.handle)
-        assertEquals(XAuthMode.LOCAL, viewModel.uiState.value.xSession?.mode)
-        assertEquals(1, viewModel.uiState.value.loginStep)
-        assertTrue(viewModel.uiState.value.isStartupLoginRequired)
+    fun savedSessions_autoLoadHomeTimelineOnInit() = runTest {
+        fakeAuthStore.saveXSession(sampleRealSession)
+        fakeApiKeyProvider.saveApiKey("live_key")
+        fakeAuthStore.saveGeminiAuthMode(GeminiAuthMode.LIVE)
+        fakeXAuthRepository.timelineResponses.addLast(
+            XTimelinePageResult.Success(listOf(samplePost("100")), nextToken = "next_1")
+        )
 
-        viewModel.continueGeminiInDemoMode()
-        assertEquals(GeminiAuthMode.DEMO, viewModel.uiState.value.geminiAuthMode)
-        assertFalse(viewModel.uiState.value.isStartupLoginRequired)
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.isStartupLoginRequired)
+        assertEquals(1, vm.uiState.value.posts.size)
+        assertEquals("100", vm.uiState.value.posts.first().id)
+        assertEquals("next_1", vm.uiState.value.nextPaginationToken)
     }
 
     @Test
-    fun xOAuthFlow_rejectsStateMismatchAndAcceptsValidCallback() = runTest {
-        viewModel.startXOAuthLogin("client_xyz")
+    fun xOAuthFlow_rejectsStateMismatchAndLoadsTimelineOnValidCallback() = runTest {
+        viewModel.startXOAuthLogin("client_xyz", "secret_xyz")
         val launchUrl = viewModel.uiState.value.pendingBrowserUrl
         assertNotNull(launchUrl)
         assertTrue(launchUrl!!.startsWith("https://x.com/i/oauth2/authorize?"))
-        val pending = fakeAuthStore.getPendingXOAuth()
-        assertNotNull(pending)
+        assertEquals("secret_xyz", fakeAuthStore.getPendingXOAuth()?.clientSecret)
 
         viewModel.consumePendingBrowserUrl()
         assertNull(viewModel.uiState.value.pendingBrowserUrl)
 
-        // CSRF mismatch rejected
         viewModel.handleXOAuthCallbackQuery("code=abc&state=wrong_state")
         assertFalse(viewModel.uiState.value.isXLoggedIn)
         assertNotNull(viewModel.uiState.value.xAuthError)
 
-        // Restart valid flow
-        viewModel.startXOAuthLogin("client_xyz")
+        viewModel.startXOAuthLogin("client_xyz", "secret_xyz")
         val validState = fakeAuthStore.getPendingXOAuth()!!.state
-        val oauthSession = XAccountSession(
-            mode = XAuthMode.OAUTH,
-            displayName = "Okan Çelik",
-            handle = "@oknncelik",
-            avatarInitials = "OÇ",
-            userId = "u_1",
-            isVerified = true,
-            accessToken = "tok_123"
+        fakeXAuthRepository.nextProfileResult = XProfileResult.Success(sampleRealSession)
+        fakeXAuthRepository.timelineResponses.addLast(
+            XTimelinePageResult.Success(listOf(samplePost("101")), nextToken = null)
         )
-        fakeXAuthRepository.nextProfileResult = XProfileResult.Success(oauthSession)
-        fakeXAuthRepository.nextTimelineResult = XTimelineResult.Unavailable("Free tier")
 
         viewModel.handleXOAuthCallbackQuery("code=real_code&state=$validState")
         advanceUntilIdle()
 
         assertTrue(viewModel.uiState.value.isXLoggedIn)
-        assertEquals(XAuthMode.OAUTH, viewModel.uiState.value.xSession?.mode)
-        assertEquals("u_1", viewModel.uiState.value.xSession?.userId)
+        assertEquals("u_42", viewModel.uiState.value.xSession?.userId)
         assertEquals(1, viewModel.uiState.value.loginStep)
-        assertEquals("Free tier", viewModel.uiState.value.xTimelineNotice)
-        assertTrue(XOAuthPkce.REDIRECT_URI.startsWith("xgemini://"))
+        assertEquals(1, viewModel.uiState.value.posts.size)
+        assertEquals("101", viewModel.uiState.value.posts.first().id)
     }
 
     @Test
-    fun verifyAndConnectGemini_handlesSuccessAndFailure() = runTest {
-        viewModel.loginWithLocalXAccount("Okan Çelik", "@oknncelik", "1234")
+    fun selectFeedTab_andLoadMoreFeed_fetchPagesFromXApi() = runTest {
+        signInBoth(initialPosts = listOf(samplePost("1")))
 
-        fakeRepository.nextVerificationResult = GeminiVerificationResult.Error("API anahtarı geçersiz")
+        fakeXAuthRepository.timelineResponses.addLast(
+            XTimelinePageResult.Success(listOf(samplePost("2")), nextToken = "page_2")
+        )
+        fakeXAuthRepository.timelineResponses.addLast(
+            XTimelinePageResult.Success(listOf(samplePost("3")), nextToken = null)
+        )
+
+        viewModel.selectFeedTab(HomeFeedTab.MY_POSTS)
+        advanceUntilIdle()
+        assertEquals(HomeFeedTab.MY_POSTS, viewModel.uiState.value.selectedFeedTab)
+        assertEquals(listOf("2"), viewModel.uiState.value.posts.map { it.id })
+        assertEquals("page_2", viewModel.uiState.value.nextPaginationToken)
+
+        viewModel.loadMoreFeed()
+        advanceUntilIdle()
+        assertEquals(listOf("2", "3"), viewModel.uiState.value.posts.map { it.id })
+        assertNull(viewModel.uiState.value.nextPaginationToken)
+        assertEquals(HomeFeedTab.MY_POSTS, fakeXAuthRepository.timelineTabsRequested.last())
+    }
+
+    @Test
+    fun unauthorizedTimeline_refreshesTokenRotatesAndRetriesOnce() = runTest {
+        fakeAuthStore.saveXClientId("cid_1")
+        fakeAuthStore.saveXSession(sampleRealSession)
+        fakeApiKeyProvider.saveApiKey("live_key")
+        fakeAuthStore.saveGeminiAuthMode(GeminiAuthMode.LIVE)
+
+        fakeXAuthRepository.timelineResponses.addLast(
+            XTimelinePageResult.Error(XApiError(401, "Expired", isUnauthorized = true))
+        )
+        fakeXAuthRepository.nextRefreshResult = XTokenRefreshResult.Success(
+            accessToken = "tok_new",
+            refreshToken = "ref_new"
+        )
+        fakeXAuthRepository.timelineResponses.addLast(
+            XTimelinePageResult.Success(listOf(samplePost("200")), nextToken = null)
+        )
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        assertEquals("tok_new", vm.uiState.value.xSession?.accessToken)
+        assertEquals("ref_new", vm.uiState.value.xSession?.refreshToken)
+        assertEquals("tok_new", fakeAuthStore.getXSession()?.accessToken)
+        assertEquals(listOf("200"), vm.uiState.value.posts.map { it.id })
+        assertNull(vm.uiState.value.feedError)
+    }
+
+    @Test
+    fun createPost_callsRealXApiAndPrependsCreatedPost() = runTest {
+        signInBoth(initialPosts = listOf(samplePost("1")))
+
+        fakeXAuthRepository.nextCreateResult = XCreatePostResult.Success(
+            samplePost("999", "Gerçek gönderi!")
+        )
+        viewModel.selectTab(AppTab.GEMINI)
+        viewModel.openComposeDialog()
+        viewModel.createPost("Gerçek gönderi!")
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isComposeDialogOpen)
+        assertEquals(AppTab.HOME, viewModel.uiState.value.selectedTab)
+        assertEquals("999", viewModel.uiState.value.posts.first().id)
+        assertEquals("Gerçek gönderi!", viewModel.uiState.value.posts.first().content)
+    }
+
+    @Test
+    fun toggleRepostAndBookmark_rollBackOnApiErrorAndLikeShowsHonestFeedback() = runTest {
+        signInBoth(initialPosts = listOf(samplePost("1")))
+
+        fakeXAuthRepository.nextActionResult = XActionResult.Error(XApiError(403, "Forbidden"))
+        viewModel.toggleRepost("1")
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.posts.first().isReposted)
+        assertEquals(4, viewModel.uiState.value.posts.first().repostCount)
+        assertEquals("Forbidden", viewModel.uiState.value.actionFeedback)
+
+        fakeXAuthRepository.nextActionResult = XActionResult.Success
+        viewModel.toggleBookmark("1")
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.posts.first().isBookmarked)
+
+        viewModel.toggleLike("1")
+        assertTrue(viewModel.uiState.value.actionFeedback?.contains("X self-serve API") == true)
+    }
+
+    @Test
+    fun verifyAndConnectGemini_handlesSuccessFailureAndLogout() = runTest {
+        viewModel.startXOAuthLogin("cid", "")
+        val validState = fakeAuthStore.getPendingXOAuth()!!.state
+        fakeXAuthRepository.nextProfileResult = XProfileResult.Success(sampleRealSession)
+        fakeXAuthRepository.timelineResponses.addLast(XTimelinePageResult.Success(emptyList(), null))
+        viewModel.handleXOAuthCallbackQuery("code=c&state=$validState")
+        advanceUntilIdle()
+
+        fakeRepository.nextVerificationResult = GeminiVerificationResult.Error("Geçersiz anahtar")
         viewModel.verifyAndConnectGemini("bad_key")
         advanceUntilIdle()
-
         assertEquals(GeminiAuthMode.NONE, viewModel.uiState.value.geminiAuthMode)
-        assertEquals("API anahtarı geçersiz", viewModel.uiState.value.geminiVerifyError)
-        assertFalse(viewModel.uiState.value.hasLiveApiKey)
+        assertEquals("Geçersiz anahtar", viewModel.uiState.value.geminiVerifyError)
 
         fakeRepository.nextVerificationResult = GeminiVerificationResult.Success("gemini-helium")
         viewModel.verifyAndConnectGemini("good_key")
         advanceUntilIdle()
-
         assertEquals(GeminiAuthMode.LIVE, viewModel.uiState.value.geminiAuthMode)
         assertTrue(viewModel.uiState.value.hasLiveApiKey)
-        assertFalse(viewModel.uiState.value.isStartupLoginRequired)
-        assertEquals("good_key", fakeApiKeyProvider.getApiKey())
-    }
-
-    @Test
-    fun logoutXAndLogoutAll_resetSessionsAndStartupGate() = runTest {
-        viewModel.loginWithLocalXAccount("Okan Çelik", "@oknncelik", "1234")
-        fakeRepository.nextVerificationResult = GeminiVerificationResult.Success("gemini-helium")
-        viewModel.verifyAndConnectGemini("good_key")
-        advanceUntilIdle()
         assertFalse(viewModel.uiState.value.isStartupLoginRequired)
 
         viewModel.logoutX()
         assertFalse(viewModel.uiState.value.isXLoggedIn)
-        assertEquals(GeminiAuthMode.LIVE, viewModel.uiState.value.geminiAuthMode)
+        assertTrue(viewModel.uiState.value.posts.isEmpty())
         assertTrue(viewModel.uiState.value.isStartupLoginRequired)
-        assertEquals(0, viewModel.uiState.value.loginStep)
 
-        viewModel.loginWithLocalXAccount("Okan Çelik", "@oknncelik", "1234")
         viewModel.logoutAll()
-        assertFalse(viewModel.uiState.value.isXLoggedIn)
         assertEquals(GeminiAuthMode.NONE, viewModel.uiState.value.geminiAuthMode)
         assertFalse(viewModel.uiState.value.hasLiveApiKey)
-        assertTrue(viewModel.uiState.value.isStartupLoginRequired)
     }
 
     @Test
-    fun selectFeedTab_filtersFollowingPosts() {
-        val allPosts = viewModel.uiState.value.displayedPosts
-        assertTrue(allPosts.isNotEmpty())
-        assertTrue(allPosts.any { !it.isFollowing })
-
-        viewModel.selectFeedTab(1)
-        val followingPosts = viewModel.uiState.value.displayedPosts
-        assertTrue(followingPosts.isNotEmpty())
-        assertTrue(followingPosts.all { it.isFollowing })
-    }
-
-    @Test
-    fun toggleLikeRepostBookmark_updatesStateAndCounts() {
-        val target = viewModel.uiState.value.posts.first()
-
-        viewModel.toggleLike(target.id)
-        viewModel.toggleRepost(target.id)
-        viewModel.toggleBookmark(target.id)
-
-        val updated = viewModel.uiState.value.posts.first { it.id == target.id }
-        assertTrue(updated.isLiked)
-        assertEquals(target.likeCount + 1, updated.likeCount)
-        assertTrue(updated.isReposted)
-        assertEquals(target.repostCount + 1, updated.repostCount)
-        assertTrue(updated.isBookmarked)
-
-        viewModel.toggleLike(target.id)
-        viewModel.toggleRepost(target.id)
-        viewModel.toggleBookmark(target.id)
-
-        val reverted = viewModel.uiState.value.posts.first { it.id == target.id }
-        assertFalse(reverted.isLiked)
-        assertEquals(target.likeCount, reverted.likeCount)
-        assertFalse(reverted.isReposted)
-        assertEquals(target.repostCount, reverted.repostCount)
-        assertFalse(reverted.isBookmarked)
-    }
-
-    @Test
-    fun createPost_usesSignedInXProfileAndPrependsToFeed() {
-        viewModel.loginWithLocalXAccount("Deniz Aksoy", "@deniz_dev", "1234")
-        val initialSize = viewModel.uiState.value.posts.size
-        viewModel.selectTab(AppTab.GEMINI)
-        viewModel.openComposeDialog()
-        assertTrue(viewModel.uiState.value.isComposeDialogOpen)
-
-        viewModel.createPost("Yeni bir test gönderisi!")
-
-        val state = viewModel.uiState.value
-        assertFalse(state.isComposeDialogOpen)
-        assertEquals(AppTab.HOME, state.selectedTab)
-        assertEquals(initialSize + 1, state.posts.size)
-        val created = state.posts.first()
-        assertEquals("Yeni bir test gönderisi!", created.content)
-        assertEquals("Deniz Aksoy", created.authorName)
-        assertEquals("@deniz_dev", created.authorHandle)
-        assertEquals("DA", created.avatarInitials)
-    }
-
-    @Test
-    fun postGeminiSheet_chainsPreviousInteractionIdAndPassesPostContext() = runTest {
-        val post = viewModel.uiState.value.posts.first()
+    fun postGeminiSheet_andTabChat_chainPreviousInteractionId() = runTest {
+        val post = samplePost("55")
         viewModel.openAskGeminiForPost(post)
+        fakeRepository.nextResponses.addLast(GeminiResult.Success("İlk", "p1"))
+        fakeRepository.nextResponses.addLast(GeminiResult.Success("İkinci", "p2"))
 
-        fakeRepository.nextResponses.addLast(
-            GeminiResult.Success("İlk yanıt", interactionId = "post_int_1", isDemoMode = false)
-        )
-        fakeRepository.nextResponses.addLast(
-            GeminiResult.Success("İkinci yanıt", interactionId = "post_int_2", isDemoMode = false)
-        )
-
-        viewModel.sendPostGeminiQuestion("Bu gönderiyi açıkla")
+        viewModel.sendPostGeminiQuestion("Açıkla")
+        advanceUntilIdle()
+        viewModel.sendPostGeminiQuestion("Detay")
         advanceUntilIdle()
 
-        assertEquals(1, fakeRepository.calls.size)
-        assertEquals(post.id, fakeRepository.calls[0].postContext?.id)
-        assertNull(fakeRepository.calls[0].previousInteractionId)
-        assertEquals("post_int_1", viewModel.uiState.value.postSheetInteractionId)
-
-        viewModel.sendPostGeminiQuestion("Biraz daha detay ver")
-        advanceUntilIdle()
-
-        assertEquals(2, fakeRepository.calls.size)
-        assertEquals(post.id, fakeRepository.calls[1].postContext?.id)
-        assertEquals("post_int_1", fakeRepository.calls[1].previousInteractionId)
-        assertEquals("post_int_2", viewModel.uiState.value.postSheetInteractionId)
-        assertEquals(4, viewModel.uiState.value.postSheetMessages.size)
+        assertEquals("p1", fakeRepository.calls[1].previousInteractionId)
         assertEquals(MessageRole.GEMINI, viewModel.uiState.value.postSheetMessages.last().role)
-    }
 
-    @Test
-    fun geminiTabChat_chainsInteractionIdAndClearResetsSession() = runTest {
-        fakeRepository.nextResponses.addLast(
-            GeminiResult.Success("Merhaba kullanıcı!", interactionId = "tab_int_1", isDemoMode = false)
-        )
-        fakeRepository.nextResponses.addLast(
-            GeminiResult.Success("Hatırladım!", interactionId = "tab_int_2", isDemoMode = false)
-        )
-
+        fakeRepository.nextResponses.addLast(GeminiResult.Success("Selam", "t1"))
+        fakeRepository.nextResponses.addLast(GeminiResult.Success("Devam", "t2"))
         viewModel.sendGeminiTabMessage("Merhaba")
         advanceUntilIdle()
-
-        assertEquals("tab_int_1", viewModel.uiState.value.geminiChatInteractionId)
-        assertEquals(2, viewModel.uiState.value.geminiChatMessages.size)
-
-        viewModel.sendGeminiTabMessage("Beni hatırlıyor musun?")
+        viewModel.sendGeminiTabMessage("Sonra")
         advanceUntilIdle()
-
-        assertEquals("tab_int_1", fakeRepository.calls.last().previousInteractionId)
-        assertEquals("tab_int_2", viewModel.uiState.value.geminiChatInteractionId)
-        assertEquals(4, viewModel.uiState.value.geminiChatMessages.size)
+        assertEquals("t1", fakeRepository.calls.last().previousInteractionId)
 
         viewModel.clearGeminiTabChat()
         assertTrue(viewModel.uiState.value.geminiChatMessages.isEmpty())
         assertNull(viewModel.uiState.value.geminiChatInteractionId)
-        assertFalse(viewModel.uiState.value.isGeminiChatLoading)
     }
 
-    @Test
-    fun saveApiKey_updatesHasLiveApiKeyAndAuthMode() {
-        assertFalse(viewModel.uiState.value.hasLiveApiKey)
-        viewModel.openApiKeyDialog()
-        assertTrue(viewModel.uiState.value.isApiKeyDialogOpen)
-
-        viewModel.saveApiKey("test-key-123")
-        assertTrue(viewModel.uiState.value.hasLiveApiKey)
-        assertEquals(GeminiAuthMode.LIVE, viewModel.uiState.value.geminiAuthMode)
-        assertFalse(viewModel.uiState.value.isApiKeyDialogOpen)
-        assertNotNull(viewModel.currentSavedApiKey())
-
-        viewModel.saveApiKey("")
-        assertFalse(viewModel.uiState.value.hasLiveApiKey)
-        assertEquals(GeminiAuthMode.DEMO, viewModel.uiState.value.geminiAuthMode)
+    private fun kotlinx.coroutines.test.TestScope.signInBoth(initialPosts: List<Post>) {
+        fakeAuthStore.saveXClientId("cid")
+        fakeAuthStore.saveXSession(sampleRealSession)
+        fakeApiKeyProvider.saveApiKey("live_key")
+        fakeAuthStore.saveGeminiAuthMode(GeminiAuthMode.LIVE)
+        fakeXAuthRepository.timelineResponses.addLast(
+            XTimelinePageResult.Success(initialPosts, nextToken = null)
+        )
+        viewModel = createViewModel()
+        advanceUntilIdle()
     }
 
     private class FakeApiKeyProvider : ApiKeyProvider {
@@ -319,6 +325,7 @@ class XAppViewModelTest {
     private class FakeAuthSessionProvider : AuthSessionProvider {
         private var session: XAccountSession? = null
         private var clientId: String = ""
+        private var clientSecret: String = ""
         private var pending: PendingXOAuthRequest? = null
         private var geminiMode: GeminiAuthMode = GeminiAuthMode.NONE
 
@@ -334,6 +341,11 @@ class XAppViewModelTest {
         override fun getSavedXClientId(): String = clientId
         override fun saveXClientId(clientId: String) {
             this.clientId = clientId.trim()
+        }
+
+        override fun getSavedXClientSecret(): String = clientSecret
+        override fun saveXClientSecret(clientSecret: String) {
+            this.clientSecret = clientSecret.trim()
         }
 
         override fun savePendingXOAuth(request: PendingXOAuthRequest) {
@@ -353,18 +365,55 @@ class XAppViewModelTest {
 
     private class FakeXAuthRepository : XAuthRepository {
         var nextProfileResult: XProfileResult = XProfileResult.Error("Unset")
-        var nextTimelineResult: XTimelineResult = XTimelineResult.Unavailable("Unset")
+        var nextRefreshResult: XTokenRefreshResult = XTokenRefreshResult.Error(XApiError(401, "No refresh"))
+        val timelineResponses = ArrayDeque<XTimelinePageResult>()
+        val timelineTabsRequested = mutableListOf<HomeFeedTab>()
+        var nextCreateResult: XCreatePostResult = XCreatePostResult.Error(XApiError(403, "Unset"))
+        var nextActionResult: XActionResult = XActionResult.Success
 
         override suspend fun exchangeCodeAndFetchProfile(
             clientId: String,
+            clientSecret: String,
             code: String,
             codeVerifier: String
         ): XProfileResult = nextProfileResult
 
-        override suspend fun fetchHomeTimeline(
+        override suspend fun refreshAccessToken(
+            clientId: String,
+            clientSecret: String,
+            refreshToken: String
+        ): XTokenRefreshResult = nextRefreshResult
+
+        override suspend fun fetchTimeline(
+            tab: HomeFeedTab,
             userId: String,
+            accessToken: String,
+            paginationToken: String?
+        ): XTimelinePageResult {
+            timelineTabsRequested.add(tab)
+            return if (timelineResponses.isNotEmpty()) {
+                timelineResponses.removeFirst()
+            } else {
+                XTimelinePageResult.Success(emptyList(), null)
+            }
+        }
+
+        override suspend fun createPost(text: String, session: XAccountSession): XCreatePostResult =
+            nextCreateResult
+
+        override suspend fun setRepost(
+            userId: String,
+            tweetId: String,
+            repost: Boolean,
             accessToken: String
-        ): XTimelineResult = nextTimelineResult
+        ): XActionResult = nextActionResult
+
+        override suspend fun setBookmark(
+            userId: String,
+            tweetId: String,
+            bookmark: Boolean,
+            accessToken: String
+        ): XActionResult = nextActionResult
     }
 
     private class FakeGeminiRepository(
@@ -390,7 +439,7 @@ class XAppViewModelTest {
             return if (nextResponses.isNotEmpty()) {
                 nextResponses.removeFirst()
             } else {
-                GeminiResult.Success("Varsayılan yanıt", interactionId = null, isDemoMode = true)
+                GeminiResult.Success("Varsayılan yanıt", interactionId = null)
             }
         }
 

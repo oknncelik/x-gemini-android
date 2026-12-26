@@ -21,8 +21,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -42,7 +42,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -64,7 +63,6 @@ import androidx.compose.ui.unit.sp
 import com.example.xgemini.data.XOAuthPkce
 import com.example.xgemini.model.GeminiAuthMode
 import com.example.xgemini.model.XAccountSession
-import com.example.xgemini.model.XAuthMode
 import com.example.xgemini.ui.components.GeminiSparkleIcon
 import com.example.xgemini.ui.components.XLogoMark
 import com.example.xgemini.ui.theme.GeminiBlue
@@ -86,6 +84,7 @@ fun StartupLoginScreen(
     xSession: XAccountSession?,
     geminiAuthMode: GeminiAuthMode,
     xClientId: String,
+    xClientSecret: String,
     initialGeminiKey: String,
     isXAuthLoading: Boolean,
     xAuthError: String?,
@@ -93,11 +92,10 @@ fun StartupLoginScreen(
     geminiVerifyError: String?,
     onSelectStep: (Int) -> Unit,
     onUpdateXClientId: (String) -> Unit,
-    onStartXOAuth: (String) -> Unit,
-    onLocalXLogin: (displayName: String, handle: String, password: String) -> Unit,
+    onUpdateXClientSecret: (String) -> Unit,
+    onStartXOAuth: (clientId: String, clientSecret: String) -> Unit,
     onLogoutX: () -> Unit,
     onVerifyGemini: (String) -> Unit,
-    onContinueGeminiDemo: () -> Unit,
     onOpenExternalUrl: (String) -> Unit
 ) {
     Column(
@@ -112,7 +110,6 @@ fun StartupLoginScreen(
     ) {
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Header brand mark: X + Gemini sparkle
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -142,14 +139,13 @@ fun StartupLoginScreen(
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
-            text = "Başlamak için X hesabına ve Gemini bağlantısına giriş yap.",
+            text = "Canlı X akışın ve Gemini bağlantısı için iki adımı tamamla.",
             style = MaterialTheme.typography.bodyMedium.copy(color = XTextSecondary),
             textAlign = TextAlign.Center
         )
 
         Spacer(modifier = Modifier.height(22.dp))
 
-        // 2-step clickable progress pills
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -164,7 +160,7 @@ fun StartupLoginScreen(
             LoginStepPill(
                 label = "2. Gemini",
                 isActive = loginStep == 1,
-                isCompleted = geminiAuthMode != GeminiAuthMode.NONE,
+                isCompleted = geminiAuthMode == GeminiAuthMode.LIVE,
                 onClick = { onSelectStep(1) },
                 modifier = Modifier.weight(1f)
             )
@@ -176,11 +172,12 @@ fun StartupLoginScreen(
             XLoginStepCard(
                 xSession = xSession,
                 xClientId = xClientId,
+                xClientSecret = xClientSecret,
                 isXAuthLoading = isXAuthLoading,
                 xAuthError = xAuthError,
                 onUpdateXClientId = onUpdateXClientId,
+                onUpdateXClientSecret = onUpdateXClientSecret,
                 onStartXOAuth = onStartXOAuth,
-                onLocalXLogin = onLocalXLogin,
                 onLogoutX = onLogoutX,
                 onGoToGeminiStep = { onSelectStep(1) }
             )
@@ -190,7 +187,6 @@ fun StartupLoginScreen(
                 isGeminiVerifying = isGeminiVerifying,
                 geminiVerifyError = geminiVerifyError,
                 onVerifyGemini = onVerifyGemini,
-                onContinueGeminiDemo = onContinueGeminiDemo,
                 onOpenAiStudio = { onOpenExternalUrl(AI_STUDIO_KEY_URL) },
                 onBackToXStep = { onSelectStep(0) }
             )
@@ -253,20 +249,17 @@ private fun LoginStepPill(
 private fun XLoginStepCard(
     xSession: XAccountSession?,
     xClientId: String,
+    xClientSecret: String,
     isXAuthLoading: Boolean,
     xAuthError: String?,
     onUpdateXClientId: (String) -> Unit,
-    onStartXOAuth: (String) -> Unit,
-    onLocalXLogin: (displayName: String, handle: String, password: String) -> Unit,
+    onUpdateXClientSecret: (String) -> Unit,
+    onStartXOAuth: (clientId: String, clientSecret: String) -> Unit,
     onLogoutX: () -> Unit,
     onGoToGeminiStep: () -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
-    var selectedMode by rememberSaveable { mutableIntStateOf(0) } // 0 = OAuth, 1 = Yerel
-    var displayName by rememberSaveable { mutableStateOf("") }
-    var handle by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
-    var isPasswordVisible by remember { mutableStateOf(false) }
+    var isSecretVisible by remember { mutableStateOf(false) }
     var callbackCopied by remember { mutableStateOf(false) }
 
     Surface(
@@ -333,7 +326,7 @@ private fun XLoginStepCard(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = if (xSession.mode == XAuthMode.OAUTH) "X OAuth 2.0" else "Yerel Hesap",
+                                text = "X OAuth 2.0",
                                 style = MaterialTheme.typography.labelSmall.copy(color = XRepostGreen)
                             )
                         }
@@ -368,209 +361,134 @@ private fun XLoginStepCard(
                 }
             } else {
                 Text(
-                    text = "X Hesabına Giriş Yap",
+                    text = "X OAuth 2.0 ile Giriş Yap",
                     style = MaterialTheme.typography.titleMedium
                 )
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-                // Mode toggle
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(XBlack)
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                Text(
+                    text = "Gerçek X zaman tüneli, gönderileriniz ve yer imleriniz için console.x.com uygulamanızın Client ID bilgisini girin. Native App için Client Secret boş bırakılabilir.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                OutlinedTextField(
+                    value = xClientId,
+                    onValueChange = onUpdateXClientId,
+                    label = { Text("X Client ID") },
+                    singleLine = true,
+                    colors = authTextFieldColors(XBlue),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedTextField(
+                    value = xClientSecret,
+                    onValueChange = onUpdateXClientSecret,
+                    label = { Text("X Client Secret (isteğe bağlı)") },
+                    singleLine = true,
+                    visualTransformation = if (isSecretVisible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        IconButton(onClick = { isSecretVisible = !isSecretVisible }) {
+                            Icon(
+                                imageVector = if (isSecretVisible) {
+                                    Icons.Outlined.VisibilityOff
+                                } else {
+                                    Icons.Outlined.Visibility
+                                },
+                                contentDescription = if (isSecretVisible) "Gizle" else "Göster",
+                                tint = XTextSecondary
+                            )
+                        }
+                    },
+                    colors = authTextFieldColors(XBlue),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Callback URL card with 1-tap copy
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = XBlack,
+                    border = BorderStroke(1.dp, XDivider),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    ModeTabButton(
-                        label = "X OAuth 2.0",
-                        isSelected = selectedMode == 0,
-                        onClick = { selectedMode = 0 },
-                        modifier = Modifier.weight(1f)
-                    )
-                    ModeTabButton(
-                        label = "Yerel Hesap",
-                        isSelected = selectedMode == 1,
-                        onClick = { selectedMode = 1 },
-                        modifier = Modifier.weight(1f)
-                    )
+                    Row(
+                        modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (callbackCopied) "Callback URL (Kopyalandı)" else "Callback URL (console.x.com'a ekleyin)",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = if (callbackCopied) XRepostGreen else XTextSecondary
+                                )
+                            )
+                            Text(
+                                text = XOAuthPkce.REDIRECT_URI,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    color = XTextPrimary,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 12.sp
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(XOAuthPkce.REDIRECT_URI))
+                                callbackCopied = true
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ContentCopy,
+                                contentDescription = "Callback URL kopyala",
+                                tint = if (callbackCopied) XRepostGreen else XTextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (!xAuthError.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    AuthErrorBanner(message = xAuthError)
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                if (selectedMode == 0) {
-                    Text(
-                        text = "Gerçek X hesabınızla PKCE (OAuth 2.0) girişi için X Developer Portal'dan aldığınız Client ID değerini girin.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    OutlinedTextField(
-                        value = xClientId,
-                        onValueChange = onUpdateXClientId,
-                        label = { Text("X Client ID") },
-                        singleLine = true,
-                        colors = authTextFieldColors(XBlue),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // Callback URL card with 1-tap copy
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = XBlack,
-                        border = BorderStroke(1.dp, XDivider),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (callbackCopied) "Callback URL (Kopyalandı)" else "Callback URL",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = if (callbackCopied) XRepostGreen else XTextSecondary
-                                    )
-                                )
-                                Text(
-                                    text = XOAuthPkce.REDIRECT_URI,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        color = XTextPrimary,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 12.sp
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    clipboard.setText(AnnotatedString(XOAuthPkce.REDIRECT_URI))
-                                    callbackCopied = true
-                                }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.ContentCopy,
-                                    contentDescription = "Callback URL kopyala",
-                                    tint = if (callbackCopied) XRepostGreen else XTextSecondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    if (!xAuthError.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        AuthErrorBanner(message = xAuthError)
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Button(
-                        onClick = { onStartXOAuth(xClientId) },
-                        enabled = !isXAuthLoading,
-                        shape = RoundedCornerShape(999.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = XTextPrimary,
-                            contentColor = XBlack
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                    ) {
-                        if (isXAuthLoading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = XBlack
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(text = "Doğrulanıyor...", fontWeight = FontWeight.Bold)
-                        } else {
-                            XLogoMark(modifier = Modifier.size(16.dp), tint = XBlack)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(text = "X ile Giriş Yap", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                } else {
-                    Text(
-                        text = "X Developer Portal olmadan uygulamayı kendi profilinizle hemen kullanmak için yerel oturum açabilirsiniz.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    OutlinedTextField(
-                        value = displayName,
-                        onValueChange = { displayName = it },
-                        label = { Text("Ad Soyad") },
-                        singleLine = true,
-                        colors = authTextFieldColors(XBlue),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    OutlinedTextField(
-                        value = handle,
-                        onValueChange = { handle = it },
-                        label = { Text("Kullanıcı adı (@...)") },
-                        singleLine = true,
-                        colors = authTextFieldColors(XBlue),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text("Şifre (en az 4 karakter)") },
-                        singleLine = true,
-                        visualTransformation = if (isPasswordVisible) {
-                            VisualTransformation.None
-                        } else {
-                            PasswordVisualTransformation()
-                        },
-                        trailingIcon = {
-                            IconButton(onClick = { isPasswordVisible = !isPasswordVisible }) {
-                                Icon(
-                                    imageVector = if (isPasswordVisible) {
-                                        Icons.Outlined.VisibilityOff
-                                    } else {
-                                        Icons.Outlined.Visibility
-                                    },
-                                    contentDescription = if (isPasswordVisible) "Gizle" else "Göster",
-                                    tint = XTextSecondary
-                                )
-                            }
-                        },
-                        colors = authTextFieldColors(XBlue),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    if (!xAuthError.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        AuthErrorBanner(message = xAuthError)
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Button(
-                        onClick = { onLocalXLogin(displayName, handle, password) },
-                        shape = RoundedCornerShape(999.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = XBlue,
-                            contentColor = Color.White
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                    ) {
-                        Text(text = "Yerel Hesapla Giriş Yap", fontWeight = FontWeight.Bold)
+                Button(
+                    onClick = { onStartXOAuth(xClientId, xClientSecret) },
+                    enabled = !isXAuthLoading,
+                    shape = RoundedCornerShape(999.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = XTextPrimary,
+                        contentColor = XBlack
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    if (isXAuthLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = XBlack
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = "Doğrulanıyor...", fontWeight = FontWeight.Bold)
+                    } else {
+                        XLogoMark(modifier = Modifier.size(16.dp), tint = XBlack)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = "X ile Giriş Yap", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -584,7 +502,6 @@ private fun GeminiLoginStepCard(
     isGeminiVerifying: Boolean,
     geminiVerifyError: String?,
     onVerifyGemini: (String) -> Unit,
-    onContinueGeminiDemo: () -> Unit,
     onOpenAiStudio: () -> Unit,
     onBackToXStep: () -> Unit
 ) {
@@ -612,7 +529,7 @@ private fun GeminiLoginStepCard(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "Canlı gemini-helium yanıtlarını açmak için Google AI Studio API anahtarınızı girin. Anahtar doğrulandıktan sonra güvenle bu cihazda saklanır.",
+                text = "Canlı gemini-helium yanıtları için Google AI Studio API anahtarınızı girin. Anahtar doğrulandıktan sonra bu cihazda saklanır.",
                 style = MaterialTheme.typography.bodySmall
             )
 
@@ -625,7 +542,7 @@ private fun GeminiLoginStepCard(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.OpenInNew,
+                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
                     contentDescription = null,
                     tint = GeminiBlue,
                     modifier = Modifier.size(16.dp)
@@ -701,54 +618,12 @@ private fun GeminiLoginStepCard(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            TextButton(
+                onClick = onBackToXStep,
+                modifier = Modifier.align(Alignment.Start)
             ) {
-                TextButton(onClick = onBackToXStep) {
-                    Text(text = "Geri", color = XTextSecondary)
-                }
-                TextButton(
-                    onClick = onContinueGeminiDemo,
-                    enabled = !isGeminiVerifying
-                ) {
-                    Text(
-                        text = "Şimdilik Demo Modu ile devam et",
-                        color = XTextPrimary,
-                        fontSize = 12.sp
-                    )
-                }
+                Text(text = "Geri", color = XTextSecondary)
             }
-        }
-    }
-}
-
-@Composable
-private fun ModeTabButton(
-    label: String,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = RoundedCornerShape(9.dp),
-        color = if (isSelected) XSurfaceElevated else Color.Transparent,
-        modifier = modifier
-            .clip(RoundedCornerShape(9.dp))
-            .clickable(onClick = onClick)
-    ) {
-        Box(
-            modifier = Modifier.padding(vertical = 9.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    color = if (isSelected) XTextPrimary else XTextSecondary,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                )
-            )
         }
     }
 }

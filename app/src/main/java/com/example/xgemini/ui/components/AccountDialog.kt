@@ -15,8 +15,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.HorizontalDivider
@@ -38,7 +38,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.xgemini.model.GeminiAuthMode
 import com.example.xgemini.model.XAccountSession
-import com.example.xgemini.model.XAuthMode
 import com.example.xgemini.ui.theme.XBlue
 import com.example.xgemini.ui.theme.XDivider
 import com.example.xgemini.ui.theme.XErrorRed
@@ -78,7 +77,6 @@ fun AccountDialog(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Connected X Account section
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = XSurfaceElevated,
@@ -132,11 +130,7 @@ fun AccountDialog(
                                     color = XRepostGreen.copy(alpha = 0.16f)
                                 ) {
                                     Text(
-                                        text = if (xSession.mode == XAuthMode.OAUTH) {
-                                            "X OAuth 2.0"
-                                        } else {
-                                            "Yerel Hesap"
-                                        },
+                                        text = "X OAuth 2.0",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             color = XRepostGreen
                                         ),
@@ -146,7 +140,7 @@ fun AccountDialog(
                             }
                         }
 
-                        if (xSession?.mode == XAuthMode.OAUTH) {
+                        if (xSession != null) {
                             Spacer(modifier = Modifier.height(10.dp))
                             OutlinedButton(
                                 onClick = {
@@ -176,7 +170,6 @@ fun AccountDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Gemini Status section
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = XSurfaceElevated,
@@ -202,16 +195,16 @@ fun AccountDialog(
                                     style = MaterialTheme.typography.labelMedium
                                 )
                                 Text(
-                                    text = when (geminiAuthMode) {
-                                        GeminiAuthMode.LIVE -> "Canlı • gemini-helium"
-                                        GeminiAuthMode.DEMO -> "Demo Modu"
-                                        GeminiAuthMode.NONE -> "Bağlı değil"
+                                    text = if (geminiAuthMode == GeminiAuthMode.LIVE) {
+                                        "Canlı • gemini-helium"
+                                    } else {
+                                        "Bağlı değil"
                                     },
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         color = if (geminiAuthMode == GeminiAuthMode.LIVE) {
                                             XRepostGreen
                                         } else {
-                                            Color(0xFFFFB020)
+                                            XErrorRed
                                         }
                                     )
                                 )
@@ -267,7 +260,7 @@ fun AccountDialog(
                         modifier = Modifier.weight(1.2f)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Logout,
+                            imageVector = Icons.AutoMirrored.Outlined.Logout,
                             contentDescription = null,
                             tint = XErrorRed,
                             modifier = Modifier.size(16.dp)

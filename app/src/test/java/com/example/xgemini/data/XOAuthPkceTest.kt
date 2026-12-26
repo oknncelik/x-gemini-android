@@ -1,6 +1,7 @@
 package com.example.xgemini.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -26,7 +27,7 @@ class XOAuthPkceTest {
     }
 
     @Test
-    fun buildAuthorizationUrl_encodesAllRequiredOAuthParams() {
+    fun buildAuthorizationUrl_encodesAllRequiredOAuthParamsAndScopes() {
         val url = XOAuthPkce.buildAuthorizationUrl(
             clientId = "my_client_id",
             state = "state_123",
@@ -37,7 +38,10 @@ class XOAuthPkceTest {
         assertTrue(url.contains("response_type=code"))
         assertTrue(url.contains("client_id=my_client_id"))
         assertTrue(url.contains("redirect_uri=xgemini%3A%2F%2Fauth%2Fx%2Fcallback"))
-        assertTrue(url.contains("scope=tweet.read%20users.read%20offline.access"))
+        assertTrue(
+            url.contains("scope=tweet.read%20tweet.write%20users.read%20bookmark.read%20bookmark.write%20offline.access")
+        )
+        assertFalse(url.contains("like.write"))
         assertTrue(url.contains("state=state_123"))
         assertTrue(url.contains("code_challenge=challenge_xyz"))
         assertTrue(url.contains("code_challenge_method=S256"))

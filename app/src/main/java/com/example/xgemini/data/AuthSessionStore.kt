@@ -5,7 +5,6 @@ import com.example.xgemini.BuildConfig
 import com.example.xgemini.model.GeminiAuthMode
 import com.example.xgemini.model.PendingXOAuthRequest
 import com.example.xgemini.model.XAccountSession
-import com.example.xgemini.model.XAuthMode
 
 interface AuthSessionProvider {
     fun getXSession(): XAccountSession?
@@ -14,6 +13,9 @@ interface AuthSessionProvider {
 
     fun getSavedXClientId(): String
     fun saveXClientId(clientId: String)
+
+    fun getSavedXClientSecret(): String
+    fun saveXClientSecret(clientSecret: String)
 
     fun savePendingXOAuth(request: PendingXOAuthRequest)
     fun getPendingXOAuth(): PendingXOAuthRequest?
@@ -27,31 +29,29 @@ class SharedPreferencesAuthSessionStore(context: Context) : AuthSessionProvider 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     override fun getXSession(): XAccountSession? {
-        val modeName = prefs.getString(KEY_X_MODE, null) ?: return null
+        val userId = prefs.getString(KEY_X_USER_ID, null)?.takeIf { it.isNotBlank() } ?: return null
+        val accessToken = prefs.getString(KEY_X_ACCESS_TOKEN, null)?.takeIf { it.isNotBlank() } ?: return null
         val displayName = prefs.getString(KEY_X_DISPLAY_NAME, null)?.takeIf { it.isNotBlank() } ?: return null
         val handle = prefs.getString(KEY_X_HANDLE, null)?.takeIf { it.isNotBlank() } ?: return null
         val initials = prefs.getString(KEY_X_INITIALS, null)?.takeIf { it.isNotBlank() } ?: "X"
-        val mode = runCatching { XAuthMode.valueOf(modeName) }.getOrDefault(XAuthMode.LOCAL)
 
         return XAccountSession(
-            mode = mode,
+            userId = userId,
             displayName = displayName,
             handle = handle,
             avatarInitials = initials,
-            userId = prefs.getString(KEY_X_USER_ID, null),
             isVerified = prefs.getBoolean(KEY_X_VERIFIED, false),
-            accessToken = prefs.getString(KEY_X_ACCESS_TOKEN, null),
-            refreshToken = prefs.getString(KEY_X_REFRESH_TOKEN, null)
+            accessToken = accessToken,
+            refreshToken = prefs.getString(KEY_X_REFRESH_TOKEN, null)?.takeIf { it.isNotBlank() }
         )
     }
 
     override fun saveXSession(session: XAccountSession) {
         prefs.edit()
-            .putString(KEY_X_MODE, session.mode.name)
+            .putString(KEY_X_USER_ID, session.userId)
             .putString(KEY_X_DISPLAY_NAME, session.displayName)
             .putString(KEY_X_HANDLE, session.handle)
             .putString(KEY_X_INITIALS, session.avatarInitials)
-            .putString(KEY_X_USER_ID, session.userId)
             .putBoolean(KEY_X_VERIFIED, session.isVerified)
             .putString(KEY_X_ACCESS_TOKEN, session.accessToken)
             .putString(KEY_X_REFRESH_TOKEN, session.refreshToken)
@@ -60,11 +60,11 @@ class SharedPreferencesAuthSessionStore(context: Context) : AuthSessionProvider 
 
     override fun clearXSession() {
         prefs.edit()
-            .remove(KEY_X_MODE)
+            .remove("x_auth_mode") // clean legacy v1.1.0 key if present
+            .remove(KEY_X_USER_ID)
             .remove(KEY_X_DISPLAY_NAME)
             .remove(KEY_X_HANDLE)
             .remove(KEY_X_INITIALS)
-            .remove(KEY_X_USER_ID)
             .remove(KEY_X_VERIFIED)
             .remove(KEY_X_ACCESS_TOKEN)
             .remove(KEY_X_REFRESH_TOKEN)
@@ -88,11 +88,29 @@ class SharedPreferencesAuthSessionStore(context: Context) : AuthSessionProvider 
         }
     }
 
+    override fun getSavedXClientSecret(): String {
+        val stored = prefs.getString(KEY_X_CLIENT_SECRET, null)?.trim()
+        if (!stored.isNullOrEmpty()) {
+            return stored
+        }
+        return BuildConfig.X_CLIENT_SECRET.trim()
+    }
+
+    override fun saveXClientSecret(clientSecret: String) {
+        val trimmed = clientSecret.trim()
+        if (trimmed.isEmpty()) {
+            prefs.edit().remove(KEY_X_CLIENT_SECRET).apply()
+        } else {
+            prefs.edit().putString(KEY_X_CLIENT_SECRET, trimmed).apply()
+        }
+    }
+
     override fun savePendingXOAuth(request: PendingXOAuthRequest) {
         prefs.edit()
             .putString(KEY_PENDING_STATE, request.state)
             .putString(KEY_PENDING_VERIFIER, request.codeVerifier)
             .putString(KEY_PENDING_CLIENT_ID, request.clientId)
+            .putString(KEY_PENDING_CLIENT_SECRET, request.clientSecret)
             .apply()
     }
 
@@ -100,7 +118,13 @@ class SharedPreferencesAuthSessionStore(context: Context) : AuthSessionProvider 
         val state = prefs.getString(KEY_PENDING_STATE, null)?.takeIf { it.isNotBlank() } ?: return null
         val verifier = prefs.getString(KEY_PENDING_VERIFIER, null)?.takeIf { it.isNotBlank() } ?: return null
         val clientId = prefs.getString(KEY_PENDING_CLIENT_ID, null)?.takeIf { it.isNotBlank() } ?: return null
-        return PendingXOAuthRequest(state = state, codeVerifier = verifier, clientId = clientId)
+        val clientSecret = prefs.getString(KEY_PENDING_CLIENT_SECRET, "").orEmpty()
+        return PendingXOAuthRequest(
+            state = state,
+            codeVerifier = verifier,
+            clientId = clientId,
+            clientSecret = clientSecret
+        )
     }
 
     override fun clearPendingXOAuth() {
@@ -108,12 +132,17 @@ class SharedPreferencesAuthSessionStore(context: Context) : AuthSessionProvider 
             .remove(KEY_PENDING_STATE)
             .remove(KEY_PENDING_VERIFIER)
             .remove(KEY_PENDING_CLIENT_ID)
+            .remove(KEY_PENDING_CLIENT_SECRET)
             .apply()
     }
 
     override fun getGeminiAuthMode(): GeminiAuthMode {
-        val stored = prefs.getString(KEY_GEMINI_AUTH_MODE, null) ?: return GeminiAuthMode.NONE
-        return runCatching { GeminiAuthMode.valueOf(stored) }.getOrDefault(GeminiAuthMode.NONE)
+        val stored = prefs.getString(KEY_GEMINI_AUTH_MODE, null)
+        return if (stored == GeminiAuthMode.LIVE.name) {
+            GeminiAuthMode.LIVE
+        } else {
+            GeminiAuthMode.NONE
+        }
     }
 
     override fun saveGeminiAuthMode(mode: GeminiAuthMode) {
@@ -122,7 +151,6 @@ class SharedPreferencesAuthSessionStore(context: Context) : AuthSessionProvider 
 
     companion object {
         private const val PREFS_NAME = "xgemini_auth_prefs"
-        private const val KEY_X_MODE = "x_auth_mode"
         private const val KEY_X_DISPLAY_NAME = "x_display_name"
         private const val KEY_X_HANDLE = "x_handle"
         private const val KEY_X_INITIALS = "x_avatar_initials"
@@ -131,9 +159,11 @@ class SharedPreferencesAuthSessionStore(context: Context) : AuthSessionProvider 
         private const val KEY_X_ACCESS_TOKEN = "x_access_token"
         private const val KEY_X_REFRESH_TOKEN = "x_refresh_token"
         private const val KEY_X_CLIENT_ID = "x_client_id"
+        private const val KEY_X_CLIENT_SECRET = "x_client_secret"
         private const val KEY_PENDING_STATE = "pending_oauth_state"
         private const val KEY_PENDING_VERIFIER = "pending_oauth_verifier"
         private const val KEY_PENDING_CLIENT_ID = "pending_oauth_client_id"
+        private const val KEY_PENDING_CLIENT_SECRET = "pending_oauth_client_secret"
         private const val KEY_GEMINI_AUTH_MODE = "gemini_auth_mode"
     }
 }

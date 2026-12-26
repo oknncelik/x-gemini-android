@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -45,7 +46,8 @@ import com.example.xgemini.viewmodel.XAppViewModel
 
 @Composable
 fun ComposePostDialog(
-    authorInitials: String = "SN",
+    authorInitials: String = "X",
+    isSubmitting: Boolean = false,
     onDismiss: () -> Unit,
     onPostSubmit: (String) -> Unit
 ) {
@@ -53,7 +55,7 @@ fun ComposePostDialog(
     val remaining = XAppViewModel.MAX_POST_LENGTH - text.length
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
@@ -70,7 +72,10 @@ fun ComposePostDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    TextButton(onClick = onDismiss) {
+                    TextButton(
+                        onClick = onDismiss,
+                        enabled = !isSubmitting
+                    ) {
                         Text(
                             text = "İptal",
                             color = XTextPrimary,
@@ -80,7 +85,7 @@ fun ComposePostDialog(
 
                     Button(
                         onClick = { onPostSubmit(text) },
-                        enabled = text.isNotBlank(),
+                        enabled = text.isNotBlank() && !isSubmitting,
                         shape = RoundedCornerShape(999.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = XBlue,
@@ -89,10 +94,17 @@ fun ComposePostDialog(
                             disabledContentColor = Color.White.copy(alpha = 0.6f)
                         )
                     ) {
-                        Text(
-                            text = "Paylaş",
-                            fontWeight = FontWeight.Bold
-                        )
+                        if (isSubmitting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(text = "Gönderiliyor", fontWeight = FontWeight.Bold)
+                        } else {
+                            Text(text = "Paylaş", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
 
@@ -123,6 +135,7 @@ fun ComposePostDialog(
                     OutlinedTextField(
                         value = text,
                         onValueChange = { if (it.length <= XAppViewModel.MAX_POST_LENGTH) text = it },
+                        enabled = !isSubmitting,
                         placeholder = {
                             Text(
                                 text = "Neler oluyor?",

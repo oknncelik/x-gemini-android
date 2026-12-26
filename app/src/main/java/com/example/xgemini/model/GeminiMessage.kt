@@ -11,6 +11,5 @@ data class GeminiMessage(
     val role: MessageRole,
     val text: String,
     val timestamp: String,
-    val attachedPost: Post? = null,
-    val isDemoMode: Boolean = false
+    val attachedPost: Post? = null
 )

@@ -72,6 +72,7 @@ fun XGeminiApp(
             xSession = state.xSession,
             geminiAuthMode = state.geminiAuthMode,
             xClientId = state.xClientId,
+            xClientSecret = state.xClientSecret,
             initialGeminiKey = viewModel.currentSavedApiKey(),
             isXAuthLoading = state.isXAuthLoading,
             xAuthError = state.xAuthError,
@@ -79,11 +80,10 @@ fun XGeminiApp(
             geminiVerifyError = state.geminiVerifyError,
             onSelectStep = viewModel::selectLoginStep,
             onUpdateXClientId = viewModel::updateXClientId,
+            onUpdateXClientSecret = viewModel::updateXClientSecret,
             onStartXOAuth = viewModel::startXOAuthLogin,
-            onLocalXLogin = viewModel::loginWithLocalXAccount,
             onLogoutX = viewModel::logoutX,
             onVerifyGemini = viewModel::verifyAndConnectGemini,
-            onContinueGeminiDemo = viewModel::continueGeminiInDemoMode,
             onOpenExternalUrl = onOpenExternalUrl
         )
         return
@@ -109,12 +109,19 @@ fun XGeminiApp(
             when (state.selectedTab) {
                 AppTab.HOME -> {
                     HomeFeedScreen(
-                        posts = state.displayedPosts,
+                        posts = state.posts,
                         selectedFeedTab = state.selectedFeedTab,
+                        isFeedLoading = state.isFeedLoading,
+                        isLoadingMore = state.isLoadingMore,
+                        hasMorePosts = !state.nextPaginationToken.isNullOrBlank(),
+                        feedError = state.feedError,
+                        actionFeedback = state.actionFeedback,
                         hasLiveApiKey = state.hasLiveApiKey,
                         userInitials = state.xSession?.avatarInitials ?: "X",
-                        xTimelineNotice = state.xTimelineNotice,
                         onSelectFeedTab = viewModel::selectFeedTab,
+                        onRefreshFeed = viewModel::refreshFeed,
+                        onLoadMoreFeed = viewModel::loadMoreFeed,
+                        onDismissActionFeedback = viewModel::dismissActionFeedback,
                         onLikeClick = viewModel::toggleLike,
                         onRepostClick = viewModel::toggleRepost,
                         onBookmarkClick = viewModel::toggleBookmark,
@@ -149,7 +156,6 @@ fun XGeminiApp(
         }
     }
 
-    // Overlays
     state.activePostForGemini?.let { activePost ->
         AskGeminiBottomSheet(
             post = activePost,
@@ -165,6 +171,7 @@ fun XGeminiApp(
     if (state.isComposeDialogOpen) {
         ComposePostDialog(
             authorInitials = state.xSession?.avatarInitials ?: "X",
+            isSubmitting = state.isCreatingPost,
             onDismiss = viewModel::dismissComposeDialog,
             onPostSubmit = viewModel::createPost
         )
@@ -183,7 +190,7 @@ fun XGeminiApp(
             xSession = state.xSession,
             geminiAuthMode = state.geminiAuthMode,
             onDismiss = viewModel::dismissAccountDialog,
-            onRefreshXTimeline = viewModel::refreshXTimeline,
+            onRefreshXTimeline = viewModel::refreshFeed,
             onOpenApiKeyDialog = viewModel::openApiKeyDialog,
             onLogoutX = viewModel::logoutX,
             onLogoutAll = viewModel::logoutAll

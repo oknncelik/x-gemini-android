@@ -12,7 +12,7 @@ import org.junit.Test
 class GeminiApiClientTest {
 
     private val samplePost = Post(
-        id = "test_1",
+        id = "12345",
         authorName = "Deniz Aksoy",
         authorHandle = "@deniz_dev",
         avatarInitials = "DA",
@@ -23,9 +23,7 @@ class GeminiApiClientTest {
         replyCount = 5,
         repostCount = 2,
         likeCount = 20,
-        viewCount = 400,
-        isFollowing = true,
-        topicTag = "Android"
+        viewCount = 400
     )
 
     @Test
@@ -151,23 +149,13 @@ class GeminiApiClientTest {
     }
 
     @Test
-    fun buildDemoReply_handlesAllQuickPromptIntents() {
-        val explain = GeminiApiClient.buildDemoReply("Bu gönderiyi açıkla", samplePost)
-        assertTrue(explain.contains("Açıklama (Demo)"))
-        assertTrue(explain.contains("gemini-helium"))
-
-        val summary = GeminiApiClient.buildDemoReply("Kısaca özetle", samplePost)
-        assertTrue(summary.contains("Özet (Demo)"))
-
-        val factCheck = GeminiApiClient.buildDemoReply("İddiayı kontrol et", samplePost)
-        assertTrue(factCheck.contains("İddia Kontrolü (Demo)"))
-
-        val reply = GeminiApiClient.buildDemoReply("Yanıt öner", samplePost)
-        assertTrue(reply.contains("Yanıt Önerisi (Demo)"))
-
-        val general = GeminiApiClient.buildDemoReply("Yapay zeka nedir?", null)
-        assertTrue(general.contains("Gemini'ye sor"))
-        assertTrue(general.contains("Demo Modu"))
+    fun askGemini_blankApiKey_returnsErrorWithoutDemoFallback() = runTest {
+        val client = GeminiApiClient(object : ApiKeyProvider {
+            override fun getApiKey(): String = ""
+            override fun saveApiKey(key: String) {}
+        })
+        val result = client.askGemini("Merhaba")
+        assertTrue(result is GeminiResult.Error)
     }
 
     @Test

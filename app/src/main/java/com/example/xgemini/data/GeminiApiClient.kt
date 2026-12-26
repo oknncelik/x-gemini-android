@@ -2,7 +2,6 @@ package com.example.xgemini.data
 
 import com.example.xgemini.model.Post
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -30,11 +29,8 @@ class GeminiApiClient(
 
         val apiKey = apiKeyProvider.getApiKey().trim()
         if (apiKey.isEmpty()) {
-            delay(450L)
-            return@withContext GeminiResult.Success(
-                text = buildDemoReply(cleanQuestion, postContext),
-                interactionId = null,
-                isDemoMode = true
+            return@withContext GeminiResult.Error(
+                "Gemini API anahtarı bulunamadı. Lütfen geçerli bir API anahtarı bağlayın."
             )
         }
 
@@ -84,8 +80,7 @@ class GeminiApiClient(
                 }
                 return@withContext GeminiResult.Success(
                     text = parsed.outputText,
-                    interactionId = parsed.id,
-                    isDemoMode = false
+                    interactionId = parsed.id
                 )
             }
 
@@ -282,45 +277,6 @@ class GeminiApiClient(
                 id = id,
                 outputText = parts.joinToString(separator = "").trim()
             )
-        }
-
-        internal fun buildDemoReply(question: String, postContext: Post?): String {
-            val lower = question.lowercase()
-            val body = when {
-                postContext != null && (lower.contains("özet") || lower.contains("ozet")) -> {
-                    "Özet (Demo): ${postContext.authorName} (${postContext.authorHandle}), bu gönderide \"${postContext.topicTag.ifBlank { "güncel konu" }}\" odağında şu ana fikri paylaşıyor: ${postContext.content.take(110)}${if (postContext.content.length > 110) "..." else ""}"
-                }
-
-                postContext != null && (lower.contains("açıkla") || lower.contains("acikla")) -> {
-                    "Açıklama (Demo): ${postContext.authorName} bu paylaşımda \"${postContext.topicTag.ifBlank { "ilgili konu" }}\" hakkında kısa bir değerlendirme yaparak takipçilerin dikkatini çekiyor. Paylaşımda öne çıkan mesajı sade şekilde yorumlayıp arka planını detaylandırabilirim."
-                }
-
-                postContext != null && lower.contains("kontrol") -> {
-                    "İddia Kontrolü (Demo): ${postContext.authorHandle} hesabının gönderisindeki ifadeler genel bir görüş ve gündem değerlendirmesi içeriyor. Kesin doğrulama için birincil kaynaklar, resmi duyurular ve güncel tarihli raporlar karşılaştırılmalıdır."
-                }
-
-                postContext != null && (lower.contains("yanıt") || lower.contains("yanit") || lower.contains("cevap")) -> {
-                    "Yanıt Önerisi (Demo): \"Güzel bir noktaya değinmişsiniz ${postContext.authorHandle}! Özellikle ${postContext.topicTag.ifBlank { "bu konu" }} tarafındaki gelişmeler bence de yakından takip edilmeli. Sizin bu konuda en çok dikkat ettiğiniz kriter nedir?\""
-                }
-
-                postContext != null -> {
-                    "Bu gönderi (${postContext.authorHandle}) hakkında sorduğunuz \"$question\" sorusunu aldım. Demo yanıt olarak gönderinin ana temasının ${postContext.topicTag.ifBlank { "paylaşılan konu" }} üzerine olduğunu ve tartışma başlatmayı amaçladığını söyleyebilirim."
-                }
-
-                lower.contains("özet") || lower.contains("ozet") -> {
-                    "Özet Modu (Demo): İstediğiniz metni veya konuyu buraya yapıştırdığınızda önemli noktaları maddeler halinde kısaca özetleyebilirim."
-                }
-
-                lower.contains("merhaba") || lower.contains("selam") -> {
-                    "Merhaba! Ben bu X uygulamasındaki 'Gemini'ye sor' asistanıyım. İstersen akıştaki herhangi bir gönderinin sağ üstündeki Gemini düğmesine dokunarak gönderi hakkında soru sorabilir, istersen buradan doğrudan sohbet edebilirsin."
-                }
-
-                else -> {
-                    "\"$question\" sorunuzu aldım! Bu ekran X'teki 'Grok'a sor' bölümünün yerini alan 'Gemini'ye sor' deneyimidir. Canlı yapay zeka yanıtları için gerçek bir Gemini API anahtarı bağlayabilirsiniz."
-                }
-            }
-
-            return "$body\n\n—\nDemo Modu: Canlı gemini-helium yanıtları için üst çubuktaki anahtar simgesinden Gemini API anahtarınızı ekleyin."
         }
     }
 }

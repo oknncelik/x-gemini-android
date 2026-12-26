@@ -80,7 +80,7 @@ fun ApiKeyDialog(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Canlı gemini-helium yanıtları için Google AI Studio'dan aldığınız anahtarı girin. Boş bırakırsanız uygulama Demo Modu ile çalışmaya devam eder.",
+                    text = "Canlı gemini-helium yanıtları için Google AI Studio'dan aldığınız API anahtarını girin. Temizlerseniz uygulama yeniden Gemini giriş adımına döner.",
                     style = MaterialTheme.typography.bodySmall
                 )
 

@@ -10,7 +10,7 @@ object XOAuthPkce {
     const val REDIRECT_URI = "xgemini://auth/x/callback"
     const val AUTHORIZE_ENDPOINT = "https://x.com/i/oauth2/authorize"
     const val TOKEN_ENDPOINT = "https://api.x.com/2/oauth2/token"
-    const val SCOPES = "tweet.read users.read offline.access"
+    const val SCOPES = "tweet.read tweet.write users.read bookmark.read bookmark.write offline.access"
 
     private val secureRandom = SecureRandom()
 
