@@ -103,6 +103,64 @@ class GeminiApiClient(
         }
     }
 
+    override suspend fun verifyApiKey(apiKey: String): GeminiVerificationResult =
+        withContext(Dispatchers.IO) {
+            val trimmedKey = apiKey.trim()
+            if (trimmedKey.isEmpty()) {
+                return@withContext GeminiVerificationResult.Error("Lütfen bir Gemini API anahtarı girin.")
+            }
+
+            val payload = buildVerificationRequestJson()
+            var connection: HttpURLConnection? = null
+            try {
+                val url = URL(INTERACTIONS_ENDPOINT)
+                connection = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = CONNECT_TIMEOUT_MS
+                    readTimeout = READ_TIMEOUT_MS
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                    setRequestProperty("x-goog-api-key", trimmedKey)
+                }
+
+                connection.outputStream.use { output ->
+                    output.write(payload.toByteArray(Charsets.UTF_8))
+                    output.flush()
+                }
+
+                val code = connection.responseCode
+                val stream = if (code in 200..299) {
+                    connection.inputStream
+                } else {
+                    connection.errorStream
+                }
+                val responseBody =
+                    stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+
+                if (code in 200..299) {
+                    val parsed = runCatching { parseInteractionResponse(responseBody) }.getOrNull()
+                    if (parsed != null && (!parsed.id.isNullOrBlank() || parsed.outputText.isNotBlank())) {
+                        return@withContext GeminiVerificationResult.Success(MODEL_ID)
+                    }
+                    return@withContext GeminiVerificationResult.Error(
+                        "Doğrulama yanıtı beklenmedik biçimde döndü. Lütfen tekrar deneyin."
+                    )
+                }
+
+                GeminiVerificationResult.Error(mapHttpError(code, responseBody))
+            } catch (_: SocketTimeoutException) {
+                GeminiVerificationResult.Error("Doğrulama zaman aşımına uğradı. İnternet bağlantınızı kontrol edin.")
+            } catch (_: UnknownHostException) {
+                GeminiVerificationResult.Error("Gemini sunucusuna ulaşılamadı. İnternet bağlantınızı kontrol edin.")
+            } catch (e: IOException) {
+                GeminiVerificationResult.Error("Doğrulama bağlantı hatası: ${e.localizedMessage ?: "Ağ hatası"}")
+            } catch (e: Exception) {
+                GeminiVerificationResult.Error("Doğrulama sırasında hata oluştu: ${e.localizedMessage ?: "Hata"}")
+            } finally {
+                connection?.disconnect()
+            }
+        }
+
     private fun mapHttpError(statusCode: Int, responseBody: String): String {
         val serverMessage = runCatching {
             val obj = JSONObject(responseBody)
@@ -139,6 +197,15 @@ class GeminiApiClient(
             "Sen X benzeri bir sosyal medya uygulamasındaki 'Gemini'ye sor' yapay zeka asistanısın. " +
                 "Sana verilen gönderi bağlamını dikkate alarak kullanıcının sorusunu doğal, objektif ve öz Türkçe yanıtla. " +
                 "İddia kontrolü istenirse doğrulanması gereken noktaları açıkça belirt."
+
+        internal fun buildVerificationRequestJson(): String {
+            val body = JSONObject().apply {
+                put("model", MODEL_ID)
+                put("input", "Sadece OK yaz.")
+                put("store", false)
+            }
+            return body.toString()
+        }
 
         internal fun buildPromptWithPostContext(
             question: String,

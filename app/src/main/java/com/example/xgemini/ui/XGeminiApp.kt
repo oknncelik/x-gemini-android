@@ -30,6 +30,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -37,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.xgemini.model.AppTab
+import com.example.xgemini.ui.components.AccountDialog
 import com.example.xgemini.ui.components.ApiKeyDialog
 import com.example.xgemini.ui.components.AskGeminiBottomSheet
 import com.example.xgemini.ui.components.ComposePostDialog
@@ -44,6 +46,7 @@ import com.example.xgemini.ui.components.GeminiSparkleIcon
 import com.example.xgemini.ui.screens.AskGeminiScreen
 import com.example.xgemini.ui.screens.HomeFeedScreen
 import com.example.xgemini.ui.screens.PlaceholderTabScreen
+import com.example.xgemini.ui.screens.StartupLoginScreen
 import com.example.xgemini.ui.theme.XBlack
 import com.example.xgemini.ui.theme.XDivider
 import com.example.xgemini.ui.theme.XTextPrimary
@@ -51,8 +54,40 @@ import com.example.xgemini.ui.theme.XTextSecondary
 import com.example.xgemini.viewmodel.XAppViewModel
 
 @Composable
-fun XGeminiApp(viewModel: XAppViewModel) {
+fun XGeminiApp(
+    viewModel: XAppViewModel,
+    onOpenExternalUrl: (String) -> Unit
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(state.pendingBrowserUrl) {
+        val url = state.pendingBrowserUrl ?: return@LaunchedEffect
+        onOpenExternalUrl(url)
+        viewModel.consumePendingBrowserUrl()
+    }
+
+    if (state.isStartupLoginRequired) {
+        StartupLoginScreen(
+            loginStep = state.loginStep,
+            xSession = state.xSession,
+            geminiAuthMode = state.geminiAuthMode,
+            xClientId = state.xClientId,
+            initialGeminiKey = viewModel.currentSavedApiKey(),
+            isXAuthLoading = state.isXAuthLoading,
+            xAuthError = state.xAuthError,
+            isGeminiVerifying = state.isGeminiVerifying,
+            geminiVerifyError = state.geminiVerifyError,
+            onSelectStep = viewModel::selectLoginStep,
+            onUpdateXClientId = viewModel::updateXClientId,
+            onStartXOAuth = viewModel::startXOAuthLogin,
+            onLocalXLogin = viewModel::loginWithLocalXAccount,
+            onLogoutX = viewModel::logoutX,
+            onVerifyGemini = viewModel::verifyAndConnectGemini,
+            onContinueGeminiDemo = viewModel::continueGeminiInDemoMode,
+            onOpenExternalUrl = onOpenExternalUrl
+        )
+        return
+    }
 
     Scaffold(
         containerColor = XBlack,
@@ -77,13 +112,16 @@ fun XGeminiApp(viewModel: XAppViewModel) {
                         posts = state.displayedPosts,
                         selectedFeedTab = state.selectedFeedTab,
                         hasLiveApiKey = state.hasLiveApiKey,
+                        userInitials = state.xSession?.avatarInitials ?: "X",
+                        xTimelineNotice = state.xTimelineNotice,
                         onSelectFeedTab = viewModel::selectFeedTab,
                         onLikeClick = viewModel::toggleLike,
                         onRepostClick = viewModel::toggleRepost,
                         onBookmarkClick = viewModel::toggleBookmark,
                         onAskGeminiForPost = viewModel::openAskGeminiForPost,
                         onOpenComposeDialog = viewModel::openComposeDialog,
-                        onOpenApiKeyDialog = viewModel::openApiKeyDialog
+                        onOpenApiKeyDialog = viewModel::openApiKeyDialog,
+                        onOpenAccountDialog = viewModel::openAccountDialog
                     )
                 }
 
@@ -126,6 +164,7 @@ fun XGeminiApp(viewModel: XAppViewModel) {
 
     if (state.isComposeDialogOpen) {
         ComposePostDialog(
+            authorInitials = state.xSession?.avatarInitials ?: "X",
             onDismiss = viewModel::dismissComposeDialog,
             onPostSubmit = viewModel::createPost
         )
@@ -136,6 +175,18 @@ fun XGeminiApp(viewModel: XAppViewModel) {
             currentKey = viewModel.currentSavedApiKey(),
             onDismiss = viewModel::dismissApiKeyDialog,
             onSave = viewModel::saveApiKey
+        )
+    }
+
+    if (state.isAccountDialogOpen) {
+        AccountDialog(
+            xSession = state.xSession,
+            geminiAuthMode = state.geminiAuthMode,
+            onDismiss = viewModel::dismissAccountDialog,
+            onRefreshXTimeline = viewModel::refreshXTimeline,
+            onOpenApiKeyDialog = viewModel::openApiKeyDialog,
+            onLogoutX = viewModel::logoutX,
+            onLogoutAll = viewModel::logoutAll
         )
     }
 }

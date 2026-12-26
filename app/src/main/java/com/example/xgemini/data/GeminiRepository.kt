@@ -14,12 +14,19 @@ sealed class GeminiResult {
     ) : GeminiResult()
 }
 
+sealed class GeminiVerificationResult {
+    data class Success(val model: String) : GeminiVerificationResult()
+    data class Error(val message: String) : GeminiVerificationResult()
+}
+
 interface GeminiRepository {
     suspend fun askGemini(
         question: String,
         postContext: Post? = null,
         previousInteractionId: String? = null
     ): GeminiResult
+
+    suspend fun verifyApiKey(apiKey: String): GeminiVerificationResult
 
     fun hasLiveApiKey(): Boolean
 }

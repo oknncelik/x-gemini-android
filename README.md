@@ -6,13 +6,28 @@ Uygulama, **Gemini Interactions API** (`gemini-helium`) ile doğrudan çalışı
 
 ## APK İndir
 
-- **Doğrudan indir (Debug APK v1.0.0):** [x-gemini-android-v1.0.0-debug.apk](https://github.com/oknncelik/x-gemini-android/raw/main/apk/x-gemini-android-v1.0.0-debug.apk)
-- **GitHub dosya sayfası:** [apk/x-gemini-android-v1.0.0-debug.apk](https://github.com/oknncelik/x-gemini-android/blob/main/apk/x-gemini-android-v1.0.0-debug.apk)
-- **Sürüm sayfası:** [v1.0.0 Release](https://github.com/oknncelik/x-gemini-android/releases/tag/v1.0.0)
+- **Doğrudan indir (Debug APK v1.1.0):** [x-gemini-android-v1.1.0-debug.apk](https://github.com/oknncelik/x-gemini-android/raw/main/apk/x-gemini-android-v1.1.0-debug.apk)
+- **GitHub dosya sayfası:** [apk/x-gemini-android-v1.1.0-debug.apk](https://github.com/oknncelik/x-gemini-android/blob/main/apk/x-gemini-android-v1.1.0-debug.apk)
+- **Sürüm sayfası:** [v1.1.0 Release](https://github.com/oknncelik/x-gemini-android/releases/tag/v1.1.0)
+- **Önceki sürüm (v1.0.0):** [v1.0.0 Release](https://github.com/oknncelik/x-gemini-android/releases/tag/v1.0.0)
+
+## Açılış Girişi (X ve Gemini)
+
+Uygulama ilk açıldığında kalıcı **2 adımlı giriş ekranı** açılır:
+
+1. **X Hesabı:**
+   - **X OAuth 2.0 (PKCE):** X Developer Portal uygulamanızdan aldığınız `Client ID` ile gerçek X hesabınızla giriş yapın (`Callback URI`: `xgemini://auth/x/callback`). İsterseniz `local.properties` dosyasına `X_CLIENT_ID=...` ekleyerek derleme zamanında önceden tanımlayabilirsiniz. Oturum açıldığında profiliniz çekilir ve API paketiniz izin verirse canlı X ana akışınız yüklenir (kısıtlı paketlerde bilgi notuyla örnek gönderiler gösterilir).
+   - **Yerel Hesap:** Developer Portal olmadan görünen ad, `@kullaniciadi` ve en az 4 karakterli şifreyle uygulama içi oturum açabilirsiniz.
+2. **Gemini Bağlantısı:**
+   - **Canlı API Anahtarı:** Google AI Studio'dan (`https://aistudio.google.com/apikey`) aldığınız anahtarı girip **Doğrula ve Bağlan** ile `gemini-helium` üzerinde canlı olarak doğrulayın.
+   - **Demo Modu:** Anahtar girmeden arayüzü denemek için **Şimdilik Demo Modu ile devam et** seçeneğini kullanabilirsiniz.
+
+Giriş tamamlandıktan sonra sonraki açılışlarda doğrudan Ana Akış açılır; sol üstteki profil avatarına dokunarak hesap bilgilerinizi, X akışı yenilemeyi, API anahtarı değişimini ve çıkış seçeneklerini yönetebilirsiniz.
 
 ## Özellikler
 
 - **X koyu tema** (`#000000` saf siyah zemin, `#16181C` yüzeyler, `#1D9BF0` vurgu rengi)
+- **Açılışta X & Gemini girişi**: OAuth 2.0 PKCE + yerel hesap seçeneği, canlı Gemini anahtar doğrulaması ve hesap yönetim penceresi
 - **Ana Akış**: `Sana Özel` ve `Takip Edilenler` sekmeleri, beğeni, yeniden paylaşım, yer imi ve yeni gönderi oluşturma penceresi
 - **Gönderi üstünde "Gemini'ye sor"**: Her gönderideki `Gemini'ye sor` düğmesiyle açılan alt pencere (bottom sheet); hazır sorular (*Bu gönderiyi açıkla*, *Kısaca özetle*, *İddiayı kontrol et*, *Yanıt öner*) ve çok turlu sohbet
 - **Orta sekmede "Gemini'ye sor"**: Genel amaçlı sohbet ekranı, başlangıç kartları, yeni sohbet başlatma ve çok turlu bağlam takibi (`previous_interaction_id`)

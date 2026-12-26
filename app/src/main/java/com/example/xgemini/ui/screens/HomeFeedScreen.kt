@@ -42,6 +42,7 @@ import com.example.xgemini.ui.theme.XBlack
 import com.example.xgemini.ui.theme.XBlue
 import com.example.xgemini.ui.theme.XDivider
 import com.example.xgemini.ui.theme.XRepostGreen
+import com.example.xgemini.ui.theme.XSurface
 import com.example.xgemini.ui.theme.XTextPrimary
 import com.example.xgemini.ui.theme.XTextSecondary
 
@@ -50,6 +51,8 @@ fun HomeFeedScreen(
     posts: List<Post>,
     selectedFeedTab: Int,
     hasLiveApiKey: Boolean,
+    userInitials: String,
+    xTimelineNotice: String?,
     onSelectFeedTab: (Int) -> Unit,
     onLikeClick: (String) -> Unit,
     onRepostClick: (String) -> Unit,
@@ -57,6 +60,7 @@ fun HomeFeedScreen(
     onAskGeminiForPost: (Post) -> Unit,
     onOpenComposeDialog: () -> Unit,
     onOpenApiKeyDialog: () -> Unit,
+    onOpenAccountDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -65,7 +69,7 @@ fun HomeFeedScreen(
             .background(XBlack)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top bar with user avatar badge, centered X logo, and API key icon
+            // Top bar with clickable user avatar badge, centered X logo, and API key icon
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -77,11 +81,12 @@ fun HomeFeedScreen(
                     modifier = Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .background(XBlue),
+                        .background(XBlue)
+                        .clickable(onClick = onOpenAccountDialog),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "SN",
+                        text = userInitials,
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = Color.White,
                             fontWeight = FontWeight.Bold
@@ -123,6 +128,21 @@ fun HomeFeedScreen(
                 )
             }
             HorizontalDivider(thickness = 0.5.dp, color = XDivider)
+
+            if (!xTimelineNotice.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(XSurface)
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = xTimelineNotice,
+                        style = MaterialTheme.typography.labelSmall.copy(color = XTextSecondary)
+                    )
+                }
+                HorizontalDivider(thickness = 0.5.dp, color = XDivider)
+            }
 
             // Feed list
             if (posts.isEmpty()) {

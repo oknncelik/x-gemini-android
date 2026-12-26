@@ -45,6 +45,7 @@ import com.example.xgemini.viewmodel.XAppViewModel
 
 @Composable
 fun ComposePostDialog(
+    authorInitials: String = "SN",
     onDismiss: () -> Unit,
     onPostSubmit: (String) -> Unit
 ) {
@@ -109,7 +110,7 @@ fun ComposePostDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "SN",
+                            text = authorInitials,
                             style = MaterialTheme.typography.labelMedium.copy(
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold

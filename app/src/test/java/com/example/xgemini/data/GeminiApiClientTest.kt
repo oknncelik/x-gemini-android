@@ -1,6 +1,7 @@
 package com.example.xgemini.data
 
 import com.example.xgemini.model.Post
+import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -167,5 +168,26 @@ class GeminiApiClientTest {
         val general = GeminiApiClient.buildDemoReply("Yapay zeka nedir?", null)
         assertTrue(general.contains("Gemini'ye sor"))
         assertTrue(general.contains("Demo Modu"))
+    }
+
+    @Test
+    fun buildVerificationRequestJson_usesHeliumAndStoreFalseWithoutSamplingParams() {
+        val raw = GeminiApiClient.buildVerificationRequestJson()
+        val json = JSONObject(raw)
+        assertEquals("gemini-helium", json.getString("model"))
+        assertFalse(json.getBoolean("store"))
+        assertFalse(json.has("temperature"))
+        assertFalse(json.has("top_p"))
+        assertFalse(json.has("top_k"))
+    }
+
+    @Test
+    fun verifyApiKey_blankKey_returnsError() = runTest {
+        val client = GeminiApiClient(object : ApiKeyProvider {
+            override fun getApiKey(): String = ""
+            override fun saveApiKey(key: String) {}
+        })
+        val result = client.verifyApiKey("   ")
+        assertTrue(result is GeminiVerificationResult.Error)
     }
 }
