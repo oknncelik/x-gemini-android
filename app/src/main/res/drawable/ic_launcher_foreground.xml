@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- X mark -->
+    <path
+        android:fillColor="#E7E9EA"
+        android:pathData="M34,30 L42.5,30 L54,47.5 L66,30 L72,30 L57,51.5 L74,78 L65.5,78 L53,58.5 L39.5,78 L33.5,78 L49.5,54.5 Z" />
+    <!-- Gemini sparkle accent -->
+    <path
+        android:fillColor="#4285F4"
+        android:pathData="M78,24 C78,29.5 80.5,32 86,32 C80.5,32 78,34.5 78,40 C78,34.5 75.5,32 70,32 C75.5,32 78,29.5 78,24 Z" />
+    <path
+        android:fillColor="#9B72CB"
+        android:pathData="M78,26 C78,29.8 79.8,31.6 83.6,32 C79.8,32.4 78,34.2 78,38 C78,34.2 76.2,32.4 72.4,32 C76.2,31.6 78,29.8 78,26 Z" />
+</vector>

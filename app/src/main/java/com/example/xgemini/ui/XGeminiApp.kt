@@ -1,0 +1,206 @@
+package com.example.xgemini.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.MailOutline
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Mail
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.xgemini.model.AppTab
+import com.example.xgemini.ui.components.ApiKeyDialog
+import com.example.xgemini.ui.components.AskGeminiBottomSheet
+import com.example.xgemini.ui.components.ComposePostDialog
+import com.example.xgemini.ui.components.GeminiSparkleIcon
+import com.example.xgemini.ui.screens.AskGeminiScreen
+import com.example.xgemini.ui.screens.HomeFeedScreen
+import com.example.xgemini.ui.screens.PlaceholderTabScreen
+import com.example.xgemini.ui.theme.XBlack
+import com.example.xgemini.ui.theme.XDivider
+import com.example.xgemini.ui.theme.XTextPrimary
+import com.example.xgemini.ui.theme.XTextSecondary
+import com.example.xgemini.viewmodel.XAppViewModel
+
+@Composable
+fun XGeminiApp(viewModel: XAppViewModel) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    Scaffold(
+        containerColor = XBlack,
+        contentWindowInsets = WindowInsets.safeDrawing.only(
+            WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+        ),
+        bottomBar = {
+            XBottomNavigationBar(
+                selectedTab = state.selectedTab,
+                onSelectTab = viewModel::selectTab
+            )
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            when (state.selectedTab) {
+                AppTab.HOME -> {
+                    HomeFeedScreen(
+                        posts = state.displayedPosts,
+                        selectedFeedTab = state.selectedFeedTab,
+                        hasLiveApiKey = state.hasLiveApiKey,
+                        onSelectFeedTab = viewModel::selectFeedTab,
+                        onLikeClick = viewModel::toggleLike,
+                        onRepostClick = viewModel::toggleRepost,
+                        onBookmarkClick = viewModel::toggleBookmark,
+                        onAskGeminiForPost = viewModel::openAskGeminiForPost,
+                        onOpenComposeDialog = viewModel::openComposeDialog,
+                        onOpenApiKeyDialog = viewModel::openApiKeyDialog
+                    )
+                }
+
+                AppTab.GEMINI -> {
+                    AskGeminiScreen(
+                        messages = state.geminiChatMessages,
+                        isLoading = state.isGeminiChatLoading,
+                        hasLiveApiKey = state.hasLiveApiKey,
+                        onSendMessage = viewModel::sendGeminiTabMessage,
+                        onClearChat = viewModel::clearGeminiTabChat,
+                        onOpenApiKeyDialog = viewModel::openApiKeyDialog
+                    )
+                }
+
+                AppTab.SEARCH,
+                AppTab.NOTIFICATIONS,
+                AppTab.MESSAGES -> {
+                    PlaceholderTabScreen(
+                        tab = state.selectedTab,
+                        onGoToHome = { viewModel.selectTab(AppTab.HOME) },
+                        onGoToGemini = { viewModel.selectTab(AppTab.GEMINI) }
+                    )
+                }
+            }
+        }
+    }
+
+    // Overlays
+    state.activePostForGemini?.let { activePost ->
+        AskGeminiBottomSheet(
+            post = activePost,
+            messages = state.postSheetMessages,
+            isLoading = state.isPostSheetLoading,
+            hasLiveApiKey = state.hasLiveApiKey,
+            onDismiss = viewModel::dismissAskGeminiSheet,
+            onSendQuestion = viewModel::sendPostGeminiQuestion,
+            onOpenApiKeyDialog = viewModel::openApiKeyDialog
+        )
+    }
+
+    if (state.isComposeDialogOpen) {
+        ComposePostDialog(
+            onDismiss = viewModel::dismissComposeDialog,
+            onPostSubmit = viewModel::createPost
+        )
+    }
+
+    if (state.isApiKeyDialogOpen) {
+        ApiKeyDialog(
+            currentKey = viewModel.currentSavedApiKey(),
+            onDismiss = viewModel::dismissApiKeyDialog,
+            onSave = viewModel::saveApiKey
+        )
+    }
+}
+
+@Composable
+private fun XBottomNavigationBar(
+    selectedTab: AppTab,
+    onSelectTab: (AppTab) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(XBlack)
+            .navigationBarsPadding()
+    ) {
+        HorizontalDivider(thickness = 0.5.dp, color = XDivider)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceAround
+        ) {
+            AppTab.entries.forEach { tab ->
+                val isSelected = tab == selectedTab
+                val interactionSource = remember { MutableInteractionSource() }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(56.dp)
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            onClick = { onSelectTab(tab) }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (tab == AppTab.GEMINI) {
+                        GeminiSparkleIcon(
+                            modifier = Modifier.size(if (isSelected) 28.dp else 24.dp),
+                            useGradient = isSelected,
+                            tint = XTextSecondary
+                        )
+                    } else {
+                        val icon = when (tab) {
+                            AppTab.HOME -> if (isSelected) Icons.Rounded.Home else Icons.Outlined.Home
+                            AppTab.SEARCH -> if (isSelected) Icons.Rounded.Search else Icons.Outlined.Search
+                            AppTab.NOTIFICATIONS -> if (isSelected) {
+                                Icons.Rounded.Notifications
+                            } else {
+                                Icons.Outlined.Notifications
+                            }
+                            AppTab.MESSAGES -> if (isSelected) Icons.Rounded.Mail else Icons.Outlined.MailOutline
+                            AppTab.GEMINI -> Icons.Rounded.Home
+                        }
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = tab.label,
+                            tint = if (isSelected) XTextPrimary else XTextSecondary,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
