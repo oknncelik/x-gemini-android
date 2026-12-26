@@ -4,6 +4,12 @@ Kotlin ve Jetpack Compose (Material 3) ile geliştirilmiş, **X (Twitter)** tarz
 
 Uygulama, **Gemini Interactions API** (`gemini-helium`) ile doğrudan çalışır. API anahtarı girilmediğinde çevrimdışı **Demo Modu** devreye girer ve arayüzü hemen test edebilirsiniz.
 
+## APK İndir
+
+- **Doğrudan indir (Debug APK v1.0.0):** [x-gemini-android-v1.0.0-debug.apk](https://github.com/oknncelik/x-gemini-android/raw/main/apk/x-gemini-android-v1.0.0-debug.apk)
+- **GitHub dosya sayfası:** [apk/x-gemini-android-v1.0.0-debug.apk](https://github.com/oknncelik/x-gemini-android/blob/main/apk/x-gemini-android-v1.0.0-debug.apk)
+- **Sürüm sayfası:** [v1.0.0 Release](https://github.com/oknncelik/x-gemini-android/releases/tag/v1.0.0)
+
 ## Özellikler
 
 - **X koyu tema** (`#000000` saf siyah zemin, `#16181C` yüzeyler, `#1D9BF0` vurgu rengi)
